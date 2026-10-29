@@ -1,0 +1,256 @@
+import {
+  CommonConfig,
+  config,
+  LogSchemaProvider,
+  LogSchemaSetup,
+  systemInfo,
+  type LogRecord,
+  type LogSchemaOptions,
+  type LogSchemaSetupOptions,
+  type ProviderFactory,
+} from '@leyyo/core';
+
+/** Elasticsearch field types of the log schema. */
+export type EcsFieldType = 'date' | 'keyword' | 'long' | 'text' | 'match_only_text' | 'boolean';
+
+/**
+ * Every field an ECS line can hold, with its Elasticsearch type: the single source of the index
+ * template. Renaming a field or changing its type is a breaking change.
+ */
+export const ECS_FIELDS = {
+  '@timestamp': 'date',
+  'log.level': 'keyword',
+  'log.logger': 'keyword',
+  message: 'match_only_text',
+  'ecs.version': 'keyword',
+  tags: 'keyword',
+  'service.name': 'keyword',
+  'service.version': 'keyword',
+  'service.environment': 'keyword',
+  'cloud.region': 'keyword',
+  'host.hostname': 'keyword',
+  'process.pid': 'long',
+  // The context id, unique within the process, like a thread id.
+  'process.thread.id': 'long',
+  'event.duration': 'long',
+  'event.category': 'keyword',
+  'error.type': 'keyword',
+  'error.code': 'keyword',
+  'error.message': 'match_only_text',
+  'error.stack_trace': 'text',
+  // Context values `mapContext` puts on ECS fields.
+  'user.id': 'keyword',
+  'organization.id': 'keyword',
+  'url.path': 'keyword',
+  'http.request.method': 'keyword',
+  // Fields without an ECS equivalent; `ctx` is never mapped dynamically.
+  'ctx.kind': 'keyword',
+  'ctx.correlationId': 'keyword',
+  'ctx.contextId': 'keyword',
+  'ctx.contextPath': 'keyword',
+  'ctx.errorGroup': 'keyword',
+  'ctx.alreadyLogged': 'boolean',
+  'ctx.truncated': 'boolean',
+  // JSON texts: searchable, never exploding the mapping.
+  'ctx.fields': 'text',
+  'ctx.params': 'text',
+  'ctx.custom': 'text',
+  'ctx.causes': 'text',
+  'ctx.problems': 'text',
+} as const satisfies Record<string, EcsFieldType>;
+
+/** Context values that have an ECS field of their own. */
+export type EcsContextField = 'user.id' | 'organization.id' | 'url.path' | 'http.request.method';
+
+/** Targets of `EcsSchemaProvider.mapContext`. */
+export interface EcsTarget {
+  /** An ECS field: `to.field('user.id', read(ctx.tokens.userId))`. */
+  field(name: EcsContextField, value: unknown): void;
+  /** A keyword under `labels`, filterable in Kibana: `to.label('tenant', ...)`. */
+  label(name: string, value: unknown): void;
+  /** Into `ctx.custom`, a JSON text: searchable, never mapped. */
+  extra(name: string, value: unknown): void;
+}
+
+/** The ECS category of an error group. */
+const CATEGORIES: Readonly<Record<string, string>> = {
+  security: 'authentication',
+  connection: 'network',
+  developer: 'configuration',
+};
+
+/** The mapping of one field or object in the index template. */
+export interface EcsMapping {
+  readonly type?: EcsFieldType;
+  readonly dynamic?: boolean;
+  readonly properties?: Record<string, EcsMapping>;
+}
+
+/** An Elasticsearch component template. */
+export interface EcsComponentTemplate {
+  readonly template: { readonly mappings: { readonly properties: Record<string, EcsMapping> } };
+  readonly _meta: { readonly description: string };
+}
+
+/**
+ * Lines in Elastic Common Schema, for Elasticsearch and Kibana: ECS names, the service from the
+ * package and `CommonConfig`, the error group as `event.category`, JSON texts for what has no
+ * fixed field. `EcsSchemaProvider.create().schema({ context: (read, to) => ... }).attach()`; the
+ * `context` mapping says which context values become ECS fields, labels or extra values.
+ */
+export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
+  /** The setup of the ECS schema: `.schema(...)`, `.attach()`. */
+  static create(name?: string): LogSchemaSetup<EcsSchemaProvider, EcsTarget> {
+    const factory: ProviderFactory<EcsSchemaProvider, LogSchemaSetupOptions<EcsTarget>> = (o, n) =>
+      new EcsSchemaProvider(n, o.schema);
+    return new LogSchemaSetup(name, factory);
+  }
+
+  /** The schema technology `ecs`. */
+  protected constructor(name: string | undefined, options?: LogSchemaOptions<EcsTarget>) {
+    super('ecs', name, options);
+  }
+
+  /** The record as a nested ECS object, without empty fields. */
+  toObject(record: LogRecord): Record<string, unknown> {
+    const { error, context } = record;
+    const mapped = record.mapped ?? {};
+    const contextId = context?.contextId;
+    const flat: Record<string, unknown> = {
+      '@timestamp': record.time.toISOString(),
+      'log.level': record.level,
+      'log.logger': record.logger,
+      message: record.message,
+      'ecs.version': '8.11.0',
+      tags: record.tags,
+      'service.name': systemInfo.serviceName,
+      'service.version': systemInfo.version,
+      'service.environment': environment(),
+      'cloud.region': region(),
+      'host.hostname': systemInfo.hostname,
+      'process.pid': systemInfo.pid,
+      'process.thread.id': typeof contextId === 'number' ? contextId : undefined,
+      'ctx.contextId': typeof contextId === 'string' ? contextId : undefined,
+      'event.duration':
+        record.durationMs === undefined ? undefined : Math.round(record.durationMs * 1_000_000),
+      'event.category':
+        error?.group === undefined || CATEGORIES[error.group] === undefined
+          ? undefined
+          : [CATEGORIES[error.group]],
+      'error.type': error?.name,
+      'error.code': error?.code,
+      'error.message': error?.message,
+      'error.stack_trace': error?.stack,
+      'ctx.errorGroup': error?.group,
+      'ctx.alreadyLogged': error?.alreadyLogged === undefined ? undefined : true,
+      'ctx.causes': json(error?.causes),
+      'ctx.params': json(error?.params),
+      'ctx.kind': context?.kind,
+      'ctx.correlationId': context?.correlationId,
+      'ctx.contextPath': context?.contextPath?.join('>'),
+      'ctx.truncated': record.truncated,
+      'ctx.fields': json(record.fields),
+      'ctx.problems': json(record.problems),
+      ...mapped,
+    };
+    return nest(flat);
+  }
+
+  /** The Elasticsearch component template of `ECS_FIELDS`, to attach to the log index or data stream. */
+  buildTemplate(): EcsComponentTemplate {
+    const properties: Record<string, EcsMapping> = {};
+    for (const [path, type] of Object.entries(ECS_FIELDS)) {
+      const segments = path.split('.');
+      let parent = properties;
+      for (const segment of segments.slice(0, -1)) {
+        const node = (parent[segment] ??= segment === 'ctx' ? { dynamic: false } : {});
+        parent = (node as { properties?: Record<string, EcsMapping> }).properties ??= {};
+      }
+      parent[segments[segments.length - 1] ?? path] = { type };
+    }
+    // Labels are keywords, whatever their names.
+    properties['labels'] = { dynamic: true, properties: {} };
+    return {
+      template: { mappings: { properties } },
+      _meta: { description: 'Log fields of the Leyyo ECS schema' },
+    };
+  }
+
+  protected createTarget(out: Record<string, unknown>): EcsTarget {
+    const labels: Record<string, string> = {};
+    const custom: Record<string, unknown> = {};
+    return {
+      field: (name, value) => {
+        if (value !== undefined) {
+          out[name] = value;
+        }
+      },
+      label: (name, value) => {
+        if (value !== undefined) {
+          labels[name] = typeof value === 'string' ? value : JSON.stringify(value);
+          out['labels'] = labels;
+        }
+      },
+      extra: (name, value) => {
+        if (value !== undefined) {
+          custom[name] = value;
+          out['ctx.custom'] = custom;
+        }
+      },
+    };
+  }
+}
+
+/** `DEPLOY_ENV`, else `NODE_ENV`, only when really set (their default never counts). */
+function environment(): string | undefined {
+  if (!config.isLoaded) {
+    return undefined;
+  }
+  const filled = new Set(
+    config
+      .report()
+      .filter((r) => r.status === 'filled')
+      .map((r) => r.key),
+  );
+  const common = config.get(CommonConfig);
+  if (filled.has('DEPLOY_ENV')) {
+    return common.deployEnv;
+  }
+  return filled.has('NODE_ENV') ? common.nodeEnv : undefined;
+}
+
+function region(): string | undefined {
+  return config.isLoaded ? config.get(CommonConfig).region : undefined;
+}
+
+/** A value as a JSON text, or nothing when it is empty. */
+function json(value: unknown): string | undefined {
+  if (
+    value === undefined ||
+    (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
+  ) {
+    return undefined;
+  }
+  return JSON.stringify(value);
+}
+
+/** Dotted keys become nested objects; `ctx.custom` written as an object becomes a JSON text. */
+function nest(flat: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [path, raw] of Object.entries(flat)) {
+    const value = path === 'ctx.custom' && typeof raw === 'object' ? json(raw) : raw;
+    if (value === undefined) {
+      continue;
+    }
+    const segments = path.split('.');
+    let parent = out;
+    for (const segment of segments.slice(0, -1)) {
+      const next = parent[segment];
+      parent = (
+        typeof next === 'object' && next !== null ? next : (parent[segment] = {})
+      ) as Record<string, unknown>;
+    }
+    parent[segments[segments.length - 1] ?? path] = value;
+  }
+  return out;
+}
