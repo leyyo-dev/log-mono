@@ -119,4 +119,21 @@ describe('[1.1] ECS schema', () => {
     const line = ecs.toObject(first(lines));
     expect(line['event']).toEqual({ category: ['authentication'] });
   });
+
+  it('[1.1.5] the ids of the active span go to trace.id and span.id', () => {
+    const ecs = EcsSchemaProvider.create().attach();
+    const out = ecs.toObject({
+      level: 'info',
+      time: new Date('2026-11-09T10:00:00.000Z'),
+      message: 'in a span',
+      context: {
+        kind: 'http',
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+        spanId: '00f067aa0ba902b7',
+      },
+    });
+    expect(out['trace']).toEqual({ id: '4bf92f3577b34da6a3ce929d0e0e4736' });
+    expect(out['span']).toEqual({ id: '00f067aa0ba902b7' });
+    expect(ecs.buildTemplate().template.mappings.properties).toHaveProperty('trace');
+  });
 });

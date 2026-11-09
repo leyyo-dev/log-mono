@@ -38,6 +38,9 @@ export const ECS_FIELDS = {
   'error.code': 'keyword',
   'error.message': 'match_only_text',
   'error.stack_trace': 'text',
+  // The active span of OpenTelemetry (`tracing` of the core), to join logs and traces.
+  'trace.id': 'keyword',
+  'span.id': 'keyword',
   // Context values `mapContext` puts on ECS fields.
   'user.id': 'keyword',
   'organization.id': 'keyword',
@@ -145,6 +148,8 @@ export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
       'ctx.alreadyLogged': error?.alreadyLogged === undefined ? undefined : true,
       'ctx.causes': json(error?.causes),
       'ctx.params': json(error?.params),
+      'trace.id': context?.traceId,
+      'span.id': context?.spanId,
       'ctx.kind': context?.kind,
       'ctx.correlationId': context?.correlationId,
       'ctx.contextPath': context?.contextPath?.join('>'),

@@ -49,3 +49,5 @@ logger.setFormat('json');
 ```
 
 `ecs.buildTemplate()` gives the Elasticsearch component template of the fields; attach it to the log index or data stream (e.g. as `logs@custom`).
+
+A line written in a span of OpenTelemetry (`@leyyo/app-otel`) carries its ids in `trace.id` and `span.id`, so Kibana joins the logs of a call with its trace.
