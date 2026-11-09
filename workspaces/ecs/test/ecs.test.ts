@@ -136,4 +136,27 @@ describe('[1.1] ECS schema', () => {
     expect(out['span']).toEqual({ id: '00f067aa0ba902b7' });
     expect(ecs.buildTemplate().template.mappings.properties).toHaveProperty('trace');
   });
+
+  it('[1.1.6] call attributes are written as ECS fields and typed in the template', () => {
+    // Defining the fields registers their attributes.
+    defineAslRules<{ route: string; attempt: number }>('log-ecs.test.Call', {
+      route: { type: 'text', attribute: 'http.route' },
+      attempt: { type: 'integer', attribute: 'test.attempt' },
+    });
+    const ecs = EcsSchemaProvider.create().attach();
+    const out = ecs.toObject({
+      level: 'info',
+      time: new Date('2026-11-09T10:00:00.000Z'),
+      message: 'in a call',
+      attributes: { 'http.route': '/orders/:id', 'test.attempt': 2 },
+    });
+    expect(out['http']).toEqual({ route: '/orders/:id' });
+    expect(out['test']).toEqual({ attempt: 2 });
+    const properties = ecs.buildTemplate().template.mappings.properties as Record<
+      string,
+      { properties?: Record<string, { type?: string }> }
+    >;
+    expect(properties['http']?.properties?.['route']).toEqual({ type: 'keyword' });
+    expect(properties['test']?.properties?.['attempt']).toEqual({ type: 'long' });
+  });
 });

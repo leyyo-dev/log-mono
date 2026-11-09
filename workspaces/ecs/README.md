@@ -50,4 +50,6 @@ logger.setFormat('json');
 
 `ecs.buildTemplate()` gives the Elasticsearch component template of the fields; attach it to the log index or data stream (e.g. as `logs@custom`).
 
+The call fields come without a mapping: the fields that name an OpenTelemetry `attribute` in their rule (`http.request.method`, `http.route`, `url.path`, `rpc.method`, `messaging.destination.name`...) are written under that name, the same name the span of the call carries, and `buildTemplate()` types them. `mapContext` is for the application's own values; mapping such a field again is refused and noted on the line.
+
 A line written in a span of OpenTelemetry (`@leyyo/app-otel`) carries its ids in `trace.id` and `span.id`, so Kibana joins the logs of a call with its trace.

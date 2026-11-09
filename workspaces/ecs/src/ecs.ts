@@ -1,4 +1,5 @@
 import {
+  callAttributes,
   CommonConfig,
   config,
   LogSchemaProvider,
@@ -41,11 +42,10 @@ export const ECS_FIELDS = {
   // The active span of OpenTelemetry (`tracing` of the core), to join logs and traces.
   'trace.id': 'keyword',
   'span.id': 'keyword',
-  // Context values `mapContext` puts on ECS fields.
+  // Context values `mapContext` puts on ECS fields. The call fields (`http.route`, `url.path`...)
+  // come from `callAttributes` of the core, typed in `buildTemplate`.
   'user.id': 'keyword',
   'organization.id': 'keyword',
-  'url.path': 'keyword',
-  'http.request.method': 'keyword',
   // Fields without an ECS equivalent; `ctx` is never mapped dynamically.
   'ctx.kind': 'keyword',
   'ctx.correlationId': 'keyword',
@@ -156,15 +156,24 @@ export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
       'ctx.truncated': record.truncated,
       'ctx.fields': json(record.fields),
       'ctx.problems': json(record.problems),
+      // The call fields under the names the span of the call carries too.
+      ...record.attributes,
       ...mapped,
     };
     return nest(flat);
   }
 
-  /** The Elasticsearch component template of `ECS_FIELDS`, to attach to the log index or data stream. */
+  /**
+   * The Elasticsearch component template of `ECS_FIELDS` and of the call attributes of the
+   * packages loaded (`callAttributes.fields()`), to attach to the log index or data stream.
+   */
   buildTemplate(): EcsComponentTemplate {
     const properties: Record<string, EcsMapping> = {};
-    for (const [path, type] of Object.entries(ECS_FIELDS)) {
+    const fields: Record<string, EcsFieldType> = { ...ECS_FIELDS };
+    for (const field of callAttributes.fields()) {
+      fields[field.attribute] ??= fieldTypeOf(field.type);
+    }
+    for (const [path, type] of Object.entries(fields)) {
       const segments = path.split('.');
       let parent = properties;
       for (const segment of segments.slice(0, -1)) {
@@ -204,6 +213,14 @@ export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
       },
     };
   }
+}
+
+/** The Elasticsearch type of a call attribute: numbers, booleans, else keywords. */
+function fieldTypeOf(type: unknown): EcsFieldType {
+  if (type === 'integer' || type === 'number') {
+    return 'long';
+  }
+  return type === 'boolean' ? 'boolean' : 'keyword';
 }
 
 /** `DEPLOY_ENV`, else `NODE_ENV`, only when really set (their default never counts). */
