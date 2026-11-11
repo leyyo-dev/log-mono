@@ -24,7 +24,8 @@
   "workspaces": [
     "workspaces/stdout",
     "workspaces/pino",
-    "workspaces/ecs"
+    "workspaces/ecs",
+    "workspaces/levels"
   ],
   "engines": {
     "node": ">=26"
