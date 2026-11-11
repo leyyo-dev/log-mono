@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/log-levels",
-  "version": "4.1.19",
-  "description": "Log levels per logger name for the Leyyo platform: environment, code and over-the-air rules, and the levels the central application sets through the hub",
+  "version": "4.1.20",
+  "description": "Log levels per logger name for the Leyyo platform: environment, code and over-the-air rules",
   "keywords": [
     "leyyo",
     "log",

@@ -1,10 +1,8 @@
 import {
   config,
-  hub,
   logger,
   LogConfig,
   LogLevelItems,
-  systemInfo,
   type LogLevel,
   type LogRules,
 } from '@leyyo/core';
@@ -59,14 +57,14 @@ export interface LogLevelsOta {
 }
 
 /**
- * Levels per logger name in layers (environment, code, OTA) and the levels the central
- * application sets through the hub. It fills `logger.useRules` of leyyo/core.
+ * Levels per logger name in layers (environment, code, OTA). It fills `logger.useRules` of
+ * leyyo/core; the hub's logger area of `@leyyo/app-hub` feeds its OTA layer.
  */
 export interface LogLevels extends LogRules {
   /** Changes made over the air. */
   readonly ota: LogLevelsOta;
   /**
-   * Puts the rules behind the logger and joins the hub's `logger` area, once at startup.
+   * Puts the rules behind the logger, once at startup.
    * @throws {DeveloperError} `leyyo.core.log.already-set` when the logger has rules.
    */
   install(): void;
@@ -82,21 +80,11 @@ export interface LogLevels extends LogRules {
   levels(): readonly LevelRule[];
   /** The level of a logger name and the rule it comes from. */
   match(name: string): LevelMatch;
-  /** Back to no rules and no hub state. Only for tests. */
+  /** Back to no rules. Only for tests. */
   $testReset(): void;
 }
 
 const LEVEL_KEY = /^(\*|[^*\s]+\.\*|[^*\s]+)$/;
-
-/** The levels the central application sets: a change, or the whole state at start. */
-interface LevelsData {
-  /** The service it is for; every service without it. */
-  readonly service?: string;
-  /** Raised by the central application with every change; an older one is skipped. */
-  readonly version: number;
-  readonly levels: LevelPatch;
-  readonly reason?: string;
-}
 
 class LogLevelsImpl implements LogLevels {
   private readonly _code = new Map<string, LogLevel>();
@@ -111,9 +99,6 @@ class LogLevelsImpl implements LogLevels {
         rules: Map<string, LevelRule>;
       }
     | undefined;
-  /** The version of the hub's levels applied last; -1 before any. */
-  private _applied = -1;
-  private _isOnHub = false;
 
   readonly ota: LogLevelsOta = {
     setLevels: (patch, change) => {
@@ -152,10 +137,6 @@ class LogLevelsImpl implements LogLevels {
 
   install(): void {
     logger.useRules(this);
-    if (!this._isOnHub) {
-      this._joinHub();
-      this._isOnHub = true;
-    }
   }
 
   levelOf(name: string): LogLevel | undefined {
@@ -197,7 +178,6 @@ class LogLevelsImpl implements LogLevels {
     this._code.clear();
     this._ota.clear();
     this._otaPiiKeys.clear();
-    this._applied = -1;
     this._changed();
   }
 
@@ -311,81 +291,6 @@ class LogLevelsImpl implements LogLevels {
         ),
       });
     }
-  }
-
-  /** The data, when it has the shape of levels; `undefined` otherwise (it comes from outside). */
-  private _levelsOf(data: unknown): LevelsData | undefined {
-    if (typeof data !== 'object' || data === null) {
-      return undefined;
-    }
-    // It comes from outside: every field is checked, whatever the type says.
-    const value = data as Readonly<Record<string, unknown>>;
-    const { version, levels, service } = value;
-    return typeof version === 'number' &&
-      typeof levels === 'object' &&
-      levels !== null &&
-      (service === undefined || typeof service === 'string')
-      ? (value as unknown as LevelsData)
-      : undefined;
-  }
-
-  /** Whether the levels are for this service and newer than the ones applied. */
-  private _isForMe(levels: LevelsData): boolean {
-    return (
-      (levels.service === undefined || levels.service === systemInfo.serviceName) &&
-      levels.version > this._applied
-    );
-  }
-
-  /**
-   * The area of the logger on the hub (docs/hooks.md of leyyo/common-mono, section 6): it
-   * declares the names of its loggers, takes the levels the central application sets for them,
-   * and their state at start.
-   */
-  private _joinHub(): void {
-    const log = logger.named('leyyo.log.LogLevels');
-    hub.area({
-      name: 'logger',
-      declare: () => ({ service: systemInfo.serviceName, loggers: logger.names() }),
-      channels: [
-        {
-          channel: 'logger.levels-changed',
-          mode: 'broadcast',
-          apply: (data) => {
-            const levels = this._levelsOf(data);
-            if (levels === undefined) {
-              log.warn('levels of the hub with a wrong shape are skipped');
-              return;
-            }
-            if (!this._isForMe(levels)) {
-              return;
-            }
-            this._applied = levels.version;
-            this.ota.setLevels(levels.levels, {
-              actor: 'hub',
-              ...(levels.reason === undefined ? {} : { reason: levels.reason }),
-            });
-          },
-        },
-      ],
-      resync: {
-        channel: 'logger.levels',
-        isOn: () => config.get(LogLevelsConfig).shouldFetchOnStart,
-        request: () => ({
-          ...(systemInfo.serviceName === undefined ? {} : { service: systemInfo.serviceName }),
-        }),
-        apply: (answer) => {
-          const levels = this._levelsOf(answer);
-          if (levels === undefined || !this._isForMe(levels)) {
-            return;
-          }
-          // The whole state: the hub owns the levels set over the air.
-          this._applied = levels.version;
-          this.resetLevels('ota');
-          this.ota.setLevels(levels.levels, { actor: 'hub', reason: 'the state at start' });
-        },
-      },
-    });
   }
 }
 
