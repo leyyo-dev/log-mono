@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   asl,
   BaseError,
+  config,
   defineAslRules,
   logger,
   provider,
@@ -26,7 +27,21 @@ function first(lines: readonly LogRecord[]): LogRecord {
 
 afterEach(() => {
   logger.$testReset();
+  config.$testReset();
 });
+
+/** A config with `DEPLOY_ENV` set to `value`. */
+function loadDeployEnv(value: string): void {
+  config.load({
+    sources: [
+      {
+        name: 'test',
+        keys: () => ['DEPLOY_ENV'],
+        get: (key: string) => (key === 'DEPLOY_ENV' ? value : undefined),
+      },
+    ],
+  });
+}
 
 describe('[1.1] ECS schema', () => {
   it('[1.1.1] writes ECS names, the service, the error and JSON texts for the rest', () => {
@@ -158,5 +173,57 @@ describe('[1.1] ECS schema', () => {
     >;
     expect(properties['http']?.properties?.['route']).toEqual({ type: 'keyword' });
     expect(properties['test']?.properties?.['attempt']).toEqual({ type: 'long' });
+  });
+
+  it('[1.1.7] the line of a developer error and the errors of a MultipleError are written', () => {
+    const ecs = EcsSchemaProvider.create().attach();
+    const out = ecs.toObject({
+      level: 'error',
+      time: new Date('2026-11-14T10:00:00.000Z'),
+      message: 'several failed',
+      error: {
+        name: 'MultipleError',
+        message: '2 errors',
+        where: 'src/orders.ts:12',
+        items: [
+          { name: 'NotFoundError', message: 'order 1 was not found', params: { id: 1 } },
+          { name: 'ConflictError', message: 'order 2 changed' },
+        ],
+      },
+    });
+    const ctxOut = out['ctx'] as Record<string, unknown>;
+    expect(ctxOut['errorWhere']).toBe('src/orders.ts:12');
+    expect(JSON.parse(ctxOut['errorItems'] as string)).toEqual([
+      { name: 'NotFoundError', message: 'order 1 was not found', params: { id: 1 } },
+      { name: 'ConflictError', message: 'order 2 changed' },
+    ]);
+    const { properties } = ecs.buildTemplate().template.mappings;
+    expect(properties['ctx']?.properties?.['errorWhere']).toEqual({ type: 'keyword' });
+    expect(properties['ctx']?.properties?.['errorItems']).toEqual({ type: 'text' });
+  });
+
+  it('[1.1.8] every label is mapped as a keyword by a dynamic template', () => {
+    const { mappings } = EcsSchemaProvider.create().attach().buildTemplate().template;
+    expect(mappings.dynamic_templates).toEqual([
+      {
+        labels: {
+          path_match: 'labels.*',
+          match_mapping_type: 'string',
+          mapping: { type: 'keyword' },
+        },
+      },
+    ]);
+  });
+
+  it('[1.1.9] the environment follows a config loaded again', () => {
+    const ecs = EcsSchemaProvider.create().attach();
+    const line = (): Record<string, unknown> =>
+      ecs.toObject({ level: 'info', time: new Date(), message: 'x' });
+    loadDeployEnv('staging');
+    expect(line()['service']).toMatchObject({ environment: 'staging' });
+    expect(line()['service']).toMatchObject({ environment: 'staging' });
+    config.$testReset();
+    loadDeployEnv('production');
+    expect(line()['service']).toMatchObject({ environment: 'production' });
   });
 });

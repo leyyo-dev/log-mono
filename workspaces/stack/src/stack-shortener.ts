@@ -69,7 +69,7 @@ export class StackShortener {
     if (known !== undefined && known.expires > now) {
       return known.short;
     }
-    const short = shortenPath(path, this._settings);
+    const short = this._shortenPath(path);
     this._paths.delete(path);
     this._paths.set(path, { short, expires: now + TTL_MS });
     if (this._paths.size > MAX_PATHS) {
@@ -80,52 +80,53 @@ export class StackShortener {
     }
     return short;
   }
-}
 
-/** `/srv/app/node_modules/@mercedes/api/dist/orders/x.js` → `$/#m/api/orders/x`. */
-function shortenPath(path: string, settings: StackSettings): string {
-  let rest = path.startsWith('file://') ? path.slice('file://'.length) : path;
-  let isOwn = false;
-  for (const prefix of settings.prefixes) {
-    if (rest.startsWith(prefix)) {
-      rest = rest.slice(prefix.length);
-      isOwn = true;
-      break;
-    }
-  }
-  const parts = rest.split('/');
-  const lastModules = parts.lastIndexOf('node_modules');
-  if (lastModules >= 0) {
-    isOwn = false;
-  }
-  for (let index = 0; index < parts.length; index += 1) {
-    const tag =
-      parts[index - 1] === 'node_modules' ? settings.scopes.get(parts[index] ?? '') : undefined;
-    if (tag !== undefined) {
-      parts[index] = tag;
-    }
-  }
-  // The file's own package: right after the last node_modules (two parts for a scope).
-  const scopePart = lastModules >= 0 ? parts[lastModules + 1] : undefined;
-  const isScoped = scopePart?.startsWith('#') === true;
-  const stripAt = isOwn ? 0 : isScoped ? lastModules + 3 : -1;
-  if (
-    stripAt >= 0 &&
-    parts.length > stripAt + 1 &&
-    settings.stripDirs.includes(parts[stripAt] ?? '')
-  ) {
-    parts.splice(stripAt, 1);
-  }
-  if (isOwn || isScoped) {
-    parts[parts.length - 1] = (parts[parts.length - 1] ?? '').replace(EXTENSION, '');
-  }
-  if (settings.isCompact) {
-    for (let index = 0; index < parts.length; index += 1) {
-      if (parts[index] === 'node_modules') {
-        parts[index] = '$';
+  /** `/srv/app/node_modules/@mercedes/api/dist/orders/x.js` → `$/#m/api/orders/x`. */
+  private _shortenPath(path: string): string {
+    const settings = this._settings;
+    let rest = path.startsWith('file://') ? path.slice('file://'.length) : path;
+    let isOwn = false;
+    for (const prefix of settings.prefixes) {
+      if (rest.startsWith(prefix)) {
+        rest = rest.slice(prefix.length);
+        isOwn = true;
+        break;
       }
     }
+    const parts = rest.split('/');
+    const lastModules = parts.lastIndexOf('node_modules');
+    if (lastModules >= 0) {
+      isOwn = false;
+    }
+    for (let index = 0; index < parts.length; index += 1) {
+      const tag =
+        parts[index - 1] === 'node_modules' ? settings.scopes.get(parts[index] ?? '') : undefined;
+      if (tag !== undefined) {
+        parts[index] = tag;
+      }
+    }
+    // The file's own package: right after the last node_modules (two parts for a scope).
+    const scopePart = lastModules >= 0 ? parts[lastModules + 1] : undefined;
+    const isScoped = scopePart?.startsWith('#') === true;
+    const stripAt = isOwn ? 0 : isScoped ? lastModules + 3 : -1;
+    if (
+      stripAt >= 0 &&
+      parts.length > stripAt + 1 &&
+      settings.stripDirs.includes(parts[stripAt] ?? '')
+    ) {
+      parts.splice(stripAt, 1);
+    }
+    if (isOwn || isScoped) {
+      parts[parts.length - 1] = (parts[parts.length - 1] ?? '').replace(EXTENSION, '');
+    }
+    if (settings.isCompact) {
+      for (let index = 0; index < parts.length; index += 1) {
+        if (parts[index] === 'node_modules') {
+          parts[index] = '$';
+        }
+      }
+    }
+    const short = parts.join('/');
+    return isOwn ? `~/${short}` : short;
   }
-  const short = parts.join('/');
-  return isOwn ? `~/${short}` : short;
 }

@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { config, logger, provider, type ConfigSource } from '@leyyo/core';
 import { pino, PinoWriterProvider } from '@leyyo/log-pino';
 
@@ -55,7 +55,11 @@ describe('[1.1] pino writer', () => {
   });
 
   it('[1.1.2] writes to a file through pino.destination', async () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'leyyo-pino-')), 'app.log');
+    const dir = mkdtempSync(join(tmpdir(), 'leyyo-pino-'));
+    onTestFinished(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const file = join(dir, 'app.log');
     logger.setFormat('json');
     PinoWriterProvider.create().pino({ destination: file, sync: true }).attach();
     logger.warn('disk line', { n: 1 });

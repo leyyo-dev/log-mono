@@ -29,7 +29,8 @@ export interface LogStack {
   /**
    * Sets in code, once, the folders dropped at the start of the project's and the scoped
    * packages' stack paths (`dist` and `src` by default; never `bin`).
-   * @throws {DeveloperError} `leyyo.log.stack.already-set`.
+   * @throws {DeveloperError} `leyyo.log.stack.already-set`, `leyyo.log.stack.invalid-strip-dir`
+   * for `bin` or a name that is not one folder.
    */
   setStripDirs(dirs: readonly string[]): this;
   /** What the shortcuts stand for: `~=/srv/app/, $=node_modules, #m=@mercedes, #_=@leyyo`. */
@@ -42,6 +43,7 @@ export interface LogStack {
 
 const SHORTCUT_LETTER = /^[a-z]$/;
 const SCOPE_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+const STRIP_DIR = /^[^/\\]+$/;
 
 class LogStackImpl implements LogStack {
   /** Letter → npm scope without `@`. */
@@ -68,7 +70,7 @@ class LogStackImpl implements LogStack {
 
   addShortcut(letter: string, scope: string): this {
     const name = scope.startsWith('@') ? scope.slice(1) : scope;
-    if (!SHORTCUT_LETTER.test(letter) || !SCOPE_NAME.test(name) || name === 'leyyo') {
+    if (!this._isShortcut(letter, name)) {
       throw new DeveloperError(
         'leyyo.log.stack.invalid-shortcut',
         'A stack shortcut is one letter a-z for an npm scope other than leyyo',
@@ -119,6 +121,18 @@ class LogStackImpl implements LogStack {
     if (this._stripDirs !== undefined) {
       throw this._alreadySet('strip folders', 'setStripDirs');
     }
+    const wrong = dirs.filter((dir) => !this._isStripDir(dir));
+    if (wrong.length > 0) {
+      throw new DeveloperError(
+        'leyyo.log.stack.invalid-strip-dir',
+        `Stack paths cannot drop ${wrong.map((dir) => `"${dir}"`).join(', ')}`,
+        {
+          dirs: wrong,
+          hint: 'A strip folder is one folder name at the start of a path; bin is never dropped, its files are commands, not the package code.',
+          fix: "Give single folder names other than bin: logStack.setStripDirs(['dist', 'src']).",
+        },
+      );
+    }
     this._stripDirs = [...dirs];
     this._version += 1;
     return this;
@@ -153,7 +167,7 @@ class LogStackImpl implements LogStack {
     }
     const scopes = new Map<string, string>();
     for (const [letter, scope] of letters) {
-      if (SHORTCUT_LETTER.test(letter) && SCOPE_NAME.test(scope) && scope !== 'leyyo') {
+      if (this._isShortcut(letter, scope)) {
         scopes.set(`@${scope}`, `#${letter}`);
       }
     }
@@ -165,7 +179,8 @@ class LogStackImpl implements LogStack {
       prefixes: [...new Set(prefixes)],
       isCompact: this._isCompact ?? settings?.compact ?? true,
       scopes,
-      stripDirs: this._stripDirs ?? settings?.stripDirs ?? ['dist', 'src'],
+      stripDirs: this._stripDirs ??
+        settings?.stripDirs?.filter((dir) => this._isStripDir(dir)) ?? ['dist', 'src'],
     });
     this._cache = { version: this._version, settings, shortener };
     return shortener;
@@ -174,14 +189,29 @@ class LogStackImpl implements LogStack {
   /** Reports the shortcuts of the environment that are not a letter for a scope. */
   private _verify(): void {
     const wrong = Object.entries(this._settings()?.shortcuts ?? {}).filter(
-      ([letter, scope]) =>
-        !SHORTCUT_LETTER.test(letter) || !SCOPE_NAME.test(scope) || scope === 'leyyo',
+      ([letter, scope]) => !this._isShortcut(letter, scope),
     );
+    const wrongDirs = (this._settings()?.stripDirs ?? []).filter((dir) => !this._isStripDir(dir));
+    if (wrongDirs.length > 0) {
+      logger.named('leyyo.log.LogStack').warn('LOG_STACK_STRIP_DIRS entries skipped', {
+        entries: wrongDirs,
+      });
+    }
     if (wrong.length > 0) {
       logger.named('leyyo.log.LogStack').warn('LOG_STACK_SHORTCUTS entries skipped', {
         entries: wrong.map(([letter, scope]) => `${letter}=${scope}`),
       });
     }
+  }
+
+  /** Whether `letter` may stand for the scope `scope` (without `@`): a-z, never for `leyyo`. */
+  private _isShortcut(letter: string, scope: string): boolean {
+    return SHORTCUT_LETTER.test(letter) && SCOPE_NAME.test(scope) && scope !== 'leyyo';
+  }
+
+  /** Whether `dir` may be dropped at the start of paths: one folder name, never `bin`. */
+  private _isStripDir(dir: string): boolean {
+    return STRIP_DIR.test(dir) && dir !== 'bin';
   }
 
   private _settings(): LogStackConfig | undefined {

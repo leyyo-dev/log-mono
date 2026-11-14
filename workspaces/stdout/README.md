@@ -50,4 +50,7 @@ StdoutWriterProvider.create().attach();
 ```
 
 `.stdout({ stream, isBuffered })` sets another stream or turns the buffer off; `.writer({ textFormatter })`
-builds the text lines. `logger.flush()` waits until the buffered lines are written.
+builds the text lines. `logger.flush()` waits until the buffered lines are written (until the
+stream drains, fails or closes, at most 5 seconds); lines still buffered are written when the
+process exits. A stream that fails (EPIPE of `node app | head`, a full disk) does not crash the
+process: the writer stops writing and reports errors other than EPIPE once on stderr.

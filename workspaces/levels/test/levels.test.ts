@@ -81,4 +81,25 @@ describe('[1.1] levels', () => {
       rejected: [''],
     });
   });
+
+  it('[1.1.4] a general rule of LOG_LEVELS_RULES applies, like the one of the code', () => {
+    config.load({ sources: [source({ LOG_LEVEL: 'warn', LOG_LEVELS_RULES: '*=debug' })] });
+    expect(logLevels.match('test.log.Any')).toEqual({
+      level: 'debug',
+      matchedBy: '*',
+      source: 'env',
+    });
+    expect(logLevels.levelOf('test.log.Any')).toBe('debug');
+    expect(logger.named('test.log.Any').isEnabled('debug')).toBe(true);
+  });
+
+  it('[1.1.5] invalid keys of LOG_LEVELS_RULES are warned about once, with the key', () => {
+    const lines = logger.$testCapture();
+    config.load({ sources: [source({ LOG_LEVELS_RULES: 'bad*key=debug;test.log.*=debug' })] });
+    logLevels.levels();
+    logLevels.setLevels({ 'test.other': 'info' });
+    logLevels.levels();
+    const warned = lines.filter((l) => l.message === 'invalid LOG_LEVELS_RULES keys skipped');
+    expect(warned.map((l) => l.fields)).toEqual([{ rejected: ['bad*key'] }]);
+  });
 });

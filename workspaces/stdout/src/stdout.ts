@@ -38,6 +38,9 @@ export class StdoutWriterSetup extends LogWriterSetup<
 
 const MAX_BUFFER = 64 * 1024;
 
+/** How long `flush()` waits for the stream to drain before it gives up. */
+const FLUSH_TIMEOUT_MS = 5000;
+
 /**
  * Writes one line per record, JSON or text, to stdout (or another stream): what a container
  * platform collects: `StdoutWriterProvider.create().attach()`.
@@ -49,6 +52,12 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
   private _buffer: string[] = [];
   private _size = 0;
   private _scheduled: NodeJS.Immediate | undefined;
+  /** Set once the stream failed: nothing is written to it any more. */
+  private _isBroken = false;
+  /** Writes what is still buffered when the process ends; on `exit` only while lines wait. */
+  private readonly _onExit = (): void => {
+    this._drain();
+  };
 
   /** The setup of a stdout writer: `.stdout(...)`, `.writer(...)`, `.attach()`. */
   static create(name?: string): StdoutWriterSetup {
@@ -63,32 +72,51 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
     const stream = options.stdout?.stream;
     this.native = stream ?? process.stdout;
     this._isBuffered = options.stdout?.isBuffered ?? true;
-    if (this._isBuffered && stream === undefined) {
-      // Lines still in the buffer are written when the process ends.
-      process.once('exit', () => {
-        this._drain();
-      });
-    }
+    // A broken pipe (`node app | head`) or a full disk must not crash the process: the writer
+    // stops writing; only errors other than EPIPE are reported, once, on stderr.
+    this.native.on('error', (e: unknown) => {
+      this._fail(e);
+    });
   }
 
-  /** Writes the buffered lines and waits until the stream took them. */
+  /**
+   * Writes the buffered lines and waits until the stream took them: until it drains, fails or
+   * closes, at most 5 seconds.
+   */
   override flush(): Promise<void> {
     this._drain();
-    if (!this.native.writableNeedDrain) {
+    const stream = this.native;
+    if (this._isBroken || !stream.writableNeedDrain || stream.destroyed) {
       return Promise.resolve();
     }
     return new Promise((resolve) => {
-      this.native.once('drain', () => {
+      const done = (): void => {
+        clearTimeout(timer);
+        stream.off('drain', done);
+        stream.off('error', done);
+        stream.off('close', done);
         resolve();
-      });
+      };
+      const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
+      timer.unref();
+      stream.once('drain', done);
+      stream.once('error', done);
+      stream.once('close', done);
     });
   }
 
   protected write(line: LogLine, format: LogFormat): void {
+    if (this._isBroken) {
+      return;
+    }
     const text = `${format === 'json' ? this.json(line) : this.text(line)}\n`;
     if (!this._isBuffered) {
       this.native.write(text);
       return;
+    }
+    if (this._buffer.length === 0) {
+      // Lines still in the buffer are written when the process ends, whatever the stream.
+      process.once('exit', this._onExit);
     }
     this._buffer.push(text);
     this._size += text.length;
@@ -109,9 +137,28 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
     if (this._buffer.length === 0) {
       return;
     }
+    process.off('exit', this._onExit);
     const chunk = this._buffer.join('');
     this._buffer = [];
     this._size = 0;
-    this.native.write(chunk);
+    if (!this._isBroken) {
+      this.native.write(chunk);
+    }
+  }
+
+  /** Stops writing after the stream failed; reports the first error unless it is EPIPE. */
+  private _fail(e: unknown): void {
+    if (this._isBroken) {
+      return;
+    }
+    this._isBroken = true;
+    this._buffer = [];
+    this._size = 0;
+    process.off('exit', this._onExit);
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code !== 'EPIPE' && this.native !== process.stderr) {
+      const message = e instanceof Error ? e.message : String(e);
+      process.stderr.write(`[${this.label}] log stream failed, lines are dropped: ${message}\n`);
+    }
   }
 }

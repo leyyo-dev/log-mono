@@ -97,8 +97,12 @@ class LogLevelsImpl implements LogLevels {
         general: LogConfig | undefined;
         own: LogLevelsConfig | undefined;
         rules: Map<string, LevelRule>;
+        /** The general rule taken from the core's `LOG_LEVEL`. */
+        generalRule: LevelRule;
       }
     | undefined;
+  /** Invalid keys of `LOG_LEVELS_RULES` already warned about. */
+  private readonly _warnedKeys = new Set<string>();
 
   readonly ota: LogLevelsOta = {
     setLevels: (patch, change) => {
@@ -141,10 +145,9 @@ class LogLevelsImpl implements LogLevels {
 
   levelOf(name: string): LogLevel | undefined {
     const rule = this._matchRule(name);
-    // The general rule of the environment is the core's own `LOG_LEVEL`.
-    return rule.key === '*' && rule.source !== 'code' && rule.source !== 'ota'
-      ? undefined
-      : rule.level;
+    // The general rule taken from `LOG_LEVEL` is the core's own; a `*` of `LOG_LEVELS_RULES`,
+    // the code or OTA replaces it and applies here.
+    return rule === this._cache?.generalRule ? undefined : rule.level;
   }
 
   piiKeys(): readonly string[] {
@@ -178,6 +181,7 @@ class LogLevelsImpl implements LogLevels {
     this._code.clear();
     this._ota.clear();
     this._otaPiiKeys.clear();
+    this._warnedKeys.clear();
     this._changed();
   }
 
@@ -190,14 +194,19 @@ class LogLevelsImpl implements LogLevels {
       return cached.rules;
     }
     const rules = new Map<string, LevelRule>();
-    rules.set('*', {
+    const generalRule: LevelRule = {
       key: '*',
       level: general?.level ?? 'info',
       source: general === undefined ? 'default' : 'env',
-    });
+    };
+    rules.set('*', generalRule);
+    const invalid: string[] = [];
     for (const [key, level] of Object.entries(own?.rules ?? {})) {
       if (LEVEL_KEY.test(key)) {
         rules.set(key, { key, level, source: 'env' });
+      } else if (!this._warnedKeys.has(key)) {
+        this._warnedKeys.add(key);
+        invalid.push(key);
       }
     }
     for (const [layer, levels] of [
@@ -208,7 +217,13 @@ class LogLevelsImpl implements LogLevels {
         rules.set(key, { key, level, source: layer });
       }
     }
-    this._cache = { version: this._version, general, own, rules };
+    this._cache = { version: this._version, general, own, rules, generalRule };
+    if (invalid.length > 0) {
+      // Logged once the cache is set: the log line asks for the levels again.
+      logger
+        .named('leyyo.log.LogLevels')
+        .warn('invalid LOG_LEVELS_RULES keys skipped', { rejected: invalid });
+    }
     return rules;
   }
 

@@ -14,6 +14,15 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 log
+🟩 levels
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/log-levels
 
 Levels per logger name for leyyo/core: rules from the environment, the code and over the air
@@ -38,7 +47,9 @@ logLevels.install(); // fills logger.useRules of leyyo/core
 ## Rules
 
 A rule is `*`, a name, or a prefix ending with `.*`; the longest match wins, and a later layer
-wins on the same key: default < environment < code < OTA.
+wins on the same key: default < environment < code < OTA. The general level is `LOG_LEVEL` of
+the core; a `*` rule of any layer (`LOG_LEVELS_RULES=*=debug` too) replaces it. Invalid keys of
+`LOG_LEVELS_RULES` are skipped with a warning, once per key.
 
 | Where       | How                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------- |

@@ -7,6 +7,7 @@ export {
   EcsSchemaProvider,
   type EcsComponentTemplate,
   type EcsContextField,
+  type EcsDynamicTemplate,
   type EcsFieldType,
   type EcsMapping,
   type EcsTarget,

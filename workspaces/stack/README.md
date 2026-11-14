@@ -14,6 +14,15 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 log
+🟩 stack
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/log-stack
 
 Shorter stacks in log lines: the project's paths as `~/`, `node_modules/` as `$/`, npm scopes as
@@ -36,4 +45,4 @@ logStack.addShortcut('m', 'mercedes'); // @mercedes/ → #m/
 | `LOG_STACK_SHORTCUTS`  | empty      | `m=mercedes;a=acme`: letters for npm scopes                          |
 | `LOG_STACK_PREFIXES`   | empty      | more project paths written as `~/` (the working directory always is) |
 | `LOG_STACK_COMPACT`    | `true`     | `node_modules/` as `$/`                                              |
-| `LOG_STACK_STRIP_DIRS` | `dist;src` | folders dropped at the start of paths                                |
+| `LOG_STACK_STRIP_DIRS` | `dist;src` | folders dropped at the start of paths; never `bin` (skipped, warned) |

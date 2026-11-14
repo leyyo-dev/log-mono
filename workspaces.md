@@ -1,12 +1,20 @@
 # Workspaces
 
+- @leyyo/log-stdout
 - @leyyo/log-pino
-- @leyyo/log-Winston
-- @leyyo/log-Bunyan
-- @leyyo/log-Roarr
-- @leyyo/log-Signale
+- @leyyo/log-ecs
+- @leyyo/log-levels
+- @leyyo/log-stack
+
+## Candidates
+
+Writers named in an earlier note, not built:
+
+- @leyyo/log-winston
+- @leyyo/log-bunyan
+- @leyyo/log-roarr
+- @leyyo/log-signale
 - @leyyo/log-lowdb
 - @leyyo/log-aws
 - @leyyo/log-firebase
 - @leyyo/log-cosmos
-- @leyyo/log-aws

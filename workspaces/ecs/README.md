@@ -48,7 +48,7 @@ const ecs = EcsSchemaProvider.create()
 logger.setFormat('json');
 ```
 
-`ecs.buildTemplate()` gives the Elasticsearch component template of the fields; attach it to the log index or data stream (e.g. as `logs@custom`).
+`ecs.buildTemplate()` gives the Elasticsearch component template of the fields; attach it to the log index or data stream (e.g. as `logs@custom`). Its dynamic template maps every label as a keyword. A developer error's line goes to `ctx.errorWhere`, the errors of a `MultipleError` to `ctx.errorItems` (a JSON text).
 
 The call fields come without a mapping: the fields that name an OpenTelemetry `attribute` in their rule (`http.request.method`, `http.route`, `url.path`, `rpc.method`, `messaging.destination.name`...) are written under that name, the same name the span of the call carries, and `buildTemplate()` types them. `mapContext` is for the application's own values; mapping such a field again is refused and noted on the line.
 

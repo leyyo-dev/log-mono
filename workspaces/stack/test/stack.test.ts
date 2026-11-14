@@ -53,4 +53,20 @@ describe('[1.1] stacks', () => {
       '    at x (/a/node_modules/y/lib/z.js:1:1)',
     );
   });
+
+  it('[1.1.3] bin and names that are not one folder are never strip folders', () => {
+    expect(() => logStack.setStripDirs(['dist', 'bin'])).toThrow(
+      expect.objectContaining({
+        code: 'leyyo.log.stack.invalid-strip-dir',
+        params: expect.objectContaining({ dirs: ['bin'] }) as unknown,
+      }) as Error,
+    );
+    expect(() => logStack.setStripDirs(['a/b'])).toThrow(
+      expect.objectContaining({ code: 'leyyo.log.stack.invalid-strip-dir' }) as Error,
+    );
+    expect(() => logStack.setStripDirs([''])).toThrow(
+      expect.objectContaining({ code: 'leyyo.log.stack.invalid-strip-dir' }) as Error,
+    );
+    logStack.setStripDirs(['lib']);
+  });
 });
