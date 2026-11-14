@@ -25,8 +25,8 @@
 
 Log providers of the Leyyo platform for Node.js: the writers and the schemas of the logger of
 `@leyyo/core`, which lives in leyyo/common-mono and is installed from the registry. Without a
-provider the logger writes to the console in its own `leyyo` shape. All workspaces share one
-version.
+provider the logger writes to the console in its own `leyyo` shape. Each workspace versions on its
+own.
 
 | Workspace | Folder              | Package             | What it is                                 |
 | --------- | ------------------- | ------------------- | ------------------------------------------ |
