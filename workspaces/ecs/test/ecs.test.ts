@@ -9,6 +9,7 @@ import {
   systemInfo,
   type LogRecord,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { EcsSchemaProvider } from '@leyyo/log-ecs';
 
 const ctx = defineAslRules<{ userId: string; tenantId: string; locale: string }>(
@@ -32,15 +33,7 @@ afterEach(() => {
 
 /** A config with `DEPLOY_ENV` set to `value`. */
 function loadDeployEnv(value: string): void {
-  config.load({
-    sources: [
-      {
-        name: 'test',
-        keys: () => ['DEPLOY_ENV'],
-        get: (key: string) => (key === 'DEPLOY_ENV' ? value : undefined),
-      },
-    ],
-  });
+  config.load({ sources: [testTool.source({ DEPLOY_ENV: value })] });
 }
 
 describe('[1.1] ECS schema', () => {

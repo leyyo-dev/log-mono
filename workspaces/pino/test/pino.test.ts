@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import { config, logger, provider, type ConfigSource } from '@leyyo/core';
+import { config, logger, provider } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { pino, PinoWriterProvider } from '@leyyo/log-pino';
 
 /** A stream that keeps the lines written to it. */
@@ -23,10 +24,6 @@ function collector(): { stream: Writable; lines: () => unknown[] } {
       .filter((l) => l !== '')
       .map((l) => JSON.parse(l) as unknown);
   return { stream, lines };
-}
-
-function source(values: Record<string, unknown>): ConfigSource {
-  return { name: 'env', keys: () => Object.keys(values), get: (key) => values[key] };
 }
 
 afterEach(() => {
@@ -75,7 +72,7 @@ describe('[1.1] pino writer', () => {
   it('[1.1.3] writes JSON only: text fails at start on a server', () => {
     const { stream } = collector();
     PinoWriterProvider.create().pino({ destination: stream }).attach();
-    config.load({ sources: [source({ LOG_FORMAT: 'text' })] });
+    config.load({ sources: [testTool.source({ LOG_FORMAT: 'text' }, 'env')] });
     expect(() => {
       logger.verify();
     }).toThrow('log writer "pino" cannot write text');

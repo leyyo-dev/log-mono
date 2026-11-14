@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { config, logger, type ConfigSource } from '@leyyo/core';
+import { config, logger } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { logLevels } from '@leyyo/log-levels';
-
-function source(values: Record<string, unknown>): ConfigSource {
-  return { name: 'env', keys: () => Object.keys(values), get: (key) => values[key] };
-}
 
 beforeEach(() => {
   logLevels.install();
@@ -20,7 +17,10 @@ describe('[1.1] levels', () => {
     const lines = logger.$testCapture();
     config.load({
       sources: [
-        source({ LOG_LEVEL: 'warn', LOG_LEVELS_RULES: 'test.log.*=debug;test.log.Quiet=error' }),
+        testTool.source(
+          { LOG_LEVEL: 'warn', LOG_LEVELS_RULES: 'test.log.*=debug;test.log.Quiet=error' },
+          'env',
+        ),
       ],
     });
     logger.info('root info');
@@ -56,7 +56,7 @@ describe('[1.1] levels', () => {
   });
 
   it('[1.1.2] the logger follows the rules; the general rule of the environment is the core level', () => {
-    config.load({ sources: [source({ LOG_LEVEL: 'warn' })] });
+    config.load({ sources: [testTool.source({ LOG_LEVEL: 'warn' }, 'env')] });
     expect(logLevels.levelOf('test.log.Any')).toBeUndefined();
     expect(logger.levelOf('test.log.Any')).toBe('warn');
     logLevels.setLevels({ 'test.log.*': 'debug' });
@@ -68,7 +68,7 @@ describe('[1.1] levels', () => {
 
   it('[1.1.3] OTA PII keys only add or remove their own', () => {
     const lines = logger.$testCapture();
-    config.load({ sources: [source({ LOG_PII_KEYS: 'iban' })] });
+    config.load({ sources: [testTool.source({ LOG_PII_KEYS: 'iban' }, 'env')] });
     logLevels.ota.setPiiKeys({ phone: true, iban: null, '': true }, { actor: 'ops' });
     logger.info('keys', { iban: 'TR00', phone: '555', name: 'Ada' });
     expect(lines.find((l) => l.message === 'keys')?.fields).toEqual({
@@ -83,7 +83,9 @@ describe('[1.1] levels', () => {
   });
 
   it('[1.1.4] a general rule of LOG_LEVELS_RULES applies, like the one of the code', () => {
-    config.load({ sources: [source({ LOG_LEVEL: 'warn', LOG_LEVELS_RULES: '*=debug' })] });
+    config.load({
+      sources: [testTool.source({ LOG_LEVEL: 'warn', LOG_LEVELS_RULES: '*=debug' }, 'env')],
+    });
     expect(logLevels.match('test.log.Any')).toEqual({
       level: 'debug',
       matchedBy: '*',
@@ -95,7 +97,9 @@ describe('[1.1] levels', () => {
 
   it('[1.1.5] invalid keys of LOG_LEVELS_RULES are warned about once, with the key', () => {
     const lines = logger.$testCapture();
-    config.load({ sources: [source({ LOG_LEVELS_RULES: 'bad*key=debug;test.log.*=debug' })] });
+    config.load({
+      sources: [testTool.source({ LOG_LEVELS_RULES: 'bad*key=debug;test.log.*=debug' }, 'env')],
+    });
     logLevels.levels();
     logLevels.setLevels({ 'test.other': 'info' });
     logLevels.levels();
