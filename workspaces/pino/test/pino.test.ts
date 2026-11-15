@@ -6,7 +6,7 @@ import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, logger, provider } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { pino, PinoWriterProvider } from '@leyyo/log-pino';
+import { LogPinoConfig, pino, PinoWriterProvider } from '@leyyo/log-pino';
 
 /** A stream that keeps the lines written to it. */
 function collector(): { stream: Writable; lines: () => unknown[] } {
@@ -259,4 +259,22 @@ describe('[1.1] pino writer', () => {
       }
     },
   );
+
+  test('[1.1.11] a flush the stream never answers ends after flushTimeoutMs; LOG_PINO_FLUSH_TIMEOUT_MS by default', async () => {
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const stream = Object.assign(collector().stream, { flush: () => undefined });
+      const writer = PinoWriterProvider.create()
+        .pino({ destination: stream, flushTimeoutMs: 50 })
+        .attach();
+      const startedAt = Date.now();
+      await writer.flush();
+      assert.ok(Date.now() - startedAt < 2_000);
+      assert.ok(warn.mock.calls.some(([text]) => String(text).includes('log flush timed out')));
+      config.load({ sources: [testTool.source({ LOG_PINO_FLUSH_TIMEOUT_MS: '7' }, 'env')] });
+      assert.equal(config.get(LogPinoConfig).flushTimeoutMs, 7);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

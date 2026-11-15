@@ -2,7 +2,11 @@
 // loads its Symbol.metadata polyfill.
 import './guard.ts';
 
-export { DEFAULT_PINO_MAX_BUFFER_BYTES, LogPinoConfig } from './config/pino.config.ts';
+export {
+  DEFAULT_PINO_FLUSH_TIMEOUT_MS,
+  DEFAULT_PINO_MAX_BUFFER_BYTES,
+  LogPinoConfig,
+} from './config/pino.config.ts';
 // The drops of the writer, kept under the name the package gave them before @leyyo/core held them.
 export type { LogDroppedLines as DroppedLines } from '@leyyo/core';
 export {

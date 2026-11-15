@@ -10,7 +10,11 @@ import {
   type ProviderFactory,
 } from '@leyyo/core';
 import { pino, type DestinationStream } from 'pino';
-import { DEFAULT_PINO_MAX_BUFFER_BYTES, LogPinoConfig } from './config/pino.config.ts';
+import {
+  DEFAULT_PINO_FLUSH_TIMEOUT_MS,
+  DEFAULT_PINO_MAX_BUFFER_BYTES,
+  LogPinoConfig,
+} from './config/pino.config.ts';
 import { PinoStreamFailedError } from './pino-stream-failed.error.ts';
 
 /** pino's transport options: one target, several targets or a pipeline, run in worker threads. */
@@ -36,6 +40,13 @@ export interface PinoWriterOptions {
    * default.
    */
   readonly maxBufferBytes?: number;
+  /**
+   * The longest wait of `flush()`, in milliseconds: a transport whose worker never answers would
+   * keep the caller (the stop of the application, the end of a task) waiting forever. The lines it
+   * still holds then may be lost. `LOG_PINO_FLUSH_TIMEOUT_MS`, 10 seconds by default; `0` waits
+   * as long as the stream takes.
+   */
+  readonly flushTimeoutMs?: number;
 }
 
 /** Options a pino writer setup collects. */
@@ -88,6 +99,8 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
   private _reason = '';
   /** `maxBufferBytes` of the options; the config's value (or the default) otherwise. */
   private readonly _maxBufferBytes: number | undefined;
+  /** `flushTimeoutMs` of the options; the config's value (or the default) otherwise. */
+  private readonly _flushTimeoutMs: number | undefined;
   /** The limit in use; final once it came from the options or the loaded config. */
   private _limitBytes = DEFAULT_PINO_MAX_BUFFER_BYTES;
   private _isLimitFinal = false;
@@ -112,8 +125,9 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
   /** Takes the Leyyo options of a log writer and how pino writes. */
   protected constructor(name: string | undefined, options: Readonly<PinoWriterSetupOptions>) {
     super('pino', name, options.writer);
-    const { transport, destination, sync, maxBufferBytes } = options.pino ?? {};
+    const { transport, destination, sync, maxBufferBytes, flushTimeoutMs } = options.pino ?? {};
     this._maxBufferBytes = maxBufferBytes;
+    this._flushTimeoutMs = flushTimeoutMs;
     this._refreshLimit();
     this._drops = new LogDropReport(this.label, destination === 2);
     if (transport !== undefined) {
@@ -161,16 +175,43 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
     if (this._isBroken || typeof stream.flush !== 'function') {
       return Promise.resolve();
     }
+    const timeoutMs = this._flushTimeoutOf();
     return new Promise((resolve) => {
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              process.stderr.write(
+                `[${this.label}] log flush timed out after ${String(timeoutMs)} ms; lines it held may be lost\n`,
+              );
+              resolve();
+            }, timeoutMs)
+          : undefined;
+      timer?.unref();
+      const done = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
       try {
-        stream.flush?.(() => {
-          resolve();
-        });
+        stream.flush?.(done);
       } catch {
         // A destination that is not ready yet has nothing to flush.
-        resolve();
+        done();
       }
     });
+  }
+
+  /** The longest wait of a flush: the options, the config once loaded, else the default. */
+  private _flushTimeoutOf(): number {
+    if (this._flushTimeoutMs !== undefined) {
+      return this._flushTimeoutMs;
+    }
+    try {
+      return config.isLoaded
+        ? config.get(LogPinoConfig).flushTimeoutMs
+        : DEFAULT_PINO_FLUSH_TIMEOUT_MS;
+    } catch {
+      return DEFAULT_PINO_FLUSH_TIMEOUT_MS;
+    }
   }
 
   protected write(line: LogLine): void {

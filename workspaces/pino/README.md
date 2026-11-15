@@ -65,3 +65,8 @@ by default; the option wins; the config's value applies once the config is loade
 
 Dropped lines are counted (`writer.dropped`: `{ lines, bytes }`) and reported on stderr: the first
 at once, later ones at most once a minute with the count since the last report.
+
+A flush waits for the stream at most `.pino({ flushTimeoutMs })` or `LOG_PINO_FLUSH_TIMEOUT_MS`
+(10 seconds by default, `0` without a limit): a transport whose worker never answers would keep
+the stop of the application or the end of a task waiting for ever. Lines it still held then may
+be lost; the timeout is reported on stderr.
