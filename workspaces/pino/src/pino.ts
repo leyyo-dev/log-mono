@@ -1,7 +1,9 @@
 import {
   config,
+  LogDropReport,
   LogWriterProvider,
   LogWriterSetup,
+  type LogDroppedLines,
   type LogFormat,
   type LogLine,
   type LogWriterSetupOptions,
@@ -9,7 +11,6 @@ import {
 } from '@leyyo/core';
 import { pino, type DestinationStream } from 'pino';
 import { DEFAULT_PINO_MAX_BUFFER_BYTES, LogPinoConfig } from './config/pino.config.ts';
-import { DropReport, type DroppedLines } from './drop-report.ts';
 import { PinoStreamFailedError } from './pino-stream-failed.error.ts';
 
 /** pino's transport options: one target, several targets or a pipeline, run in worker threads. */
@@ -95,7 +96,7 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
   /** Bytes written since the stream signalled backpressure; undefined while it keeps up. */
   private _waitingBytes: number | undefined;
   private _isDrainArmed = false;
-  private readonly _drops: DropReport;
+  private readonly _drops: LogDropReport;
   private readonly _onDrain = (): void => {
     this._isDrainArmed = false;
     this._waitingBytes = undefined;
@@ -114,7 +115,7 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
     const { transport, destination, sync, maxBufferBytes } = options.pino ?? {};
     this._maxBufferBytes = maxBufferBytes;
     this._refreshLimit();
-    this._drops = new DropReport(this.label, destination === 2);
+    this._drops = new LogDropReport(this.label, destination === 2);
     if (transport !== undefined) {
       // thread-stream keeps what does not fit its shared buffer in memory without a limit and has
       // no option for one: the writer bounds it by its backpressure (`write`, 'drain').
@@ -150,7 +151,7 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
   }
 
   /** The lines dropped because the destination or transport did not keep up. */
-  get dropped(): DroppedLines {
+  get dropped(): LogDroppedLines {
     return this._drops.counts;
   }
 

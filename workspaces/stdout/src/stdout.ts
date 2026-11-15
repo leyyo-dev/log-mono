@@ -1,15 +1,16 @@
 import type { Writable } from 'node:stream';
 import {
   config,
+  LogDropReport,
   LogWriterProvider,
   LogWriterSetup,
+  type LogDroppedLines,
   type LogFormat,
   type LogLine,
   type LogWriterSetupOptions,
   type ProviderFactory,
 } from '@leyyo/core';
 import { DEFAULT_STDOUT_MAX_BACKLOG_BYTES, LogStdoutConfig } from './config/stdout.config.ts';
-import { DropReport, type DroppedLines } from './drop-report.ts';
 
 /** Options of `.stdout(...)`. */
 export interface StdoutOptions {
@@ -83,7 +84,7 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
   private _backlogBytes = 0;
   /** `maxBacklogBytes` of the options; the config's value (or the default) otherwise. */
   private readonly _maxBacklogBytes: number | undefined;
-  private readonly _drops: DropReport;
+  private readonly _drops: LogDropReport;
   private readonly _onDrain = (): void => {
     this._isWaiting = false;
     const chunk = this._backlog.join('');
@@ -125,14 +126,14 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
     this.native = stream ?? process.stdout;
     this._isBuffered = options.stdout?.isBuffered ?? true;
     this._maxBacklogBytes = options.stdout?.maxBacklogBytes;
-    this._drops = new DropReport(this.label, this.native === process.stderr);
+    this._drops = new LogDropReport(this.label, this.native === process.stderr);
     // A broken pipe (`node app | head`) or a full disk must not crash the process: the writer
     // stops writing; only errors other than EPIPE are reported, once, on stderr.
     StdoutWriterProvider._watch(this);
   }
 
   /** The lines dropped because the stream did not keep up. */
-  get dropped(): DroppedLines {
+  get dropped(): LogDroppedLines {
     return this._drops.counts;
   }
 
