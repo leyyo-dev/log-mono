@@ -54,3 +54,15 @@ builds the text lines. `logger.flush()` waits until the buffered lines are writt
 stream drains, fails or closes, at most 5 seconds); lines still buffered are written when the
 process exits. A stream that fails (EPIPE of `node app | head`, a full disk) does not crash the
 process: the writer stops writing and reports errors other than EPIPE once on stderr.
+
+## A stream that does not keep up
+
+When the stream does not take more (its `write` returns false: a blocked log agent, a pipe whose
+reader is slow, a socket), the writer keeps the lines in a backlog and writes them on `'drain'`.
+The backlog has a limit, `.stdout({ maxBacklogBytes })` or `LOG_STDOUT_MAX_BACKLOG_BYTES` (16 MiB
+by default; the option wins); lines beyond it are dropped, never piled up in memory. Drops are
+counted (`writer.dropped`: `{ lines, bytes }`) and reported on stderr: the first at once, later
+ones at most once a minute with the count since the last report.
+
+All writers of one stream share one `'error'` listener on it, so writers created again (tests, hot
+reload) add no listeners to `process.stdout` and are not kept alive by it.

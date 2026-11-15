@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { logger } from '@leyyo/core';
+import { config, logger } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { StdoutWriterProvider } from '@leyyo/log-stdout';
 
 /** A stream that keeps what is written to it. */
@@ -25,8 +26,28 @@ function stuck(): Writable {
   });
 }
 
+/** A stream that takes writes only when told to: `release()` finishes the pending ones. */
+function gated(): { stream: Writable; chunks: string[]; release: () => void } {
+  const chunks: string[] = [];
+  const pending: (() => void)[] = [];
+  const stream = new Writable({
+    highWaterMark: 16,
+    write(chunk: Buffer, _encoding, done) {
+      chunks.push(chunk.toString());
+      pending.push(done);
+    },
+  });
+  const release = (): void => {
+    while (pending.length > 0) {
+      pending.shift()?.();
+    }
+  };
+  return { stream, chunks, release };
+}
+
 afterEach(() => {
   logger.$testReset();
+  config.$testReset();
 });
 
 describe('[1.1] stdout writer', () => {
@@ -123,5 +144,137 @@ describe('[1.1] stdout writer', () => {
     expect(process.listenerCount('exit')).toBe(before);
     await logger.flush();
     expect(chunks.join('')).toContain('first');
+  });
+  it('[1.1.8] a stderr that fails too while the failure is reported does not crash the process', async () => {
+    const { stream } = collector();
+    const before = process.stderr.listeners('error');
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => {
+      // A broken stderr reports its failure as an 'error' event, after the write returned.
+      process.nextTick(() => {
+        process.stderr.emit('error', Object.assign(new Error('stderr gone'), { code: 'EBADF' }));
+      });
+      return true;
+    });
+    try {
+      StdoutWriterProvider.create().stdout({ stream }).attach();
+      stream.emit('error', Object.assign(new Error('no space'), { code: 'ENOSPC' }));
+      await new Promise((r) => setImmediate(r));
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      write.mockRestore();
+      for (const listener of process.stderr.listeners('error')) {
+        if (!before.includes(listener)) {
+          process.stderr.off('error', listener as (e: unknown) => void);
+        }
+      }
+    }
+  });
+
+  it('[1.1.9] a stream that never drains keeps a bounded backlog; the rest is dropped and counted', () => {
+    const stream = stuck();
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      logger.setFormat('json');
+      const writer = StdoutWriterProvider.create()
+        .stdout({ stream, isBuffered: false, maxBacklogBytes: 1000 })
+        .attach();
+      for (let index = 0; index < 100; index += 1) {
+        logger.info('a line that waits', { index });
+      }
+      // One line went to the stream; about 1000 bytes wait; the rest is dropped.
+      expect(stream.writableLength).toBeLessThan(200);
+      expect(writer.dropped.lines).toBeGreaterThan(80);
+      expect(writer.dropped.lines).toBeLessThan(100);
+      expect(writer.dropped.bytes).toBeGreaterThan(80 * 50);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('dropped');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('[1.1.10] the backlog is written in order once the stream drains', async () => {
+    const { stream, chunks, release } = gated();
+    logger.setFormat('json');
+    const writer = StdoutWriterProvider.create().stdout({ stream, isBuffered: false }).attach();
+    for (let index = 0; index < 20; index += 1) {
+      logger.info('line', { index });
+    }
+    expect(chunks).toHaveLength(1);
+    // flush listens to 'drain' before the writer's own listener of a later round does.
+    const flushed = logger.flush();
+    for (let round = 0; round < 10 && chunks.join('').split('\n').length <= 20; round += 1) {
+      release();
+      await new Promise((r) => setImmediate(r));
+    }
+    release();
+    await flushed;
+    const indexes = chunks
+      .join('')
+      .trim()
+      .split('\n')
+      .map((l) => (JSON.parse(l) as { fields: { index: number } }).fields.index);
+    expect(indexes).toEqual(Array.from({ length: 20 }, (_, index) => index));
+    expect(writer.dropped).toEqual({ lines: 0, bytes: 0 });
+  });
+
+  it('[1.1.11] writers created again and again add one error listener to a stream', () => {
+    const { stream } = collector();
+    const before = stream.listenerCount('error');
+    const stdoutBefore = process.stdout.listenerCount('error');
+    for (let index = 0; index < 20; index += 1) {
+      logger.$testReset();
+      StdoutWriterProvider.create().stdout({ stream }).attach();
+      logger.$testReset();
+      StdoutWriterProvider.create().attach();
+    }
+    expect(stream.listenerCount('error')).toBe(before + 1);
+    expect(process.stdout.listenerCount('error')).toBeLessThanOrEqual(stdoutBefore + 1);
+  });
+
+  it('[1.1.12] drops are reported at most once a minute, with the count since the last report', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const writer = StdoutWriterProvider.create()
+        .stdout({ stream: stuck(), isBuffered: false, maxBacklogBytes: 10 })
+        .attach();
+      logger.info('first');
+      logger.info('dropped 1');
+      expect(warn).toHaveBeenCalledTimes(1);
+      logger.info('dropped 2');
+      logger.info('dropped 3');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(warn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(String(warn.mock.calls[1]?.[0])).toContain('2 lines');
+      expect(writer.dropped.lines).toBe(3);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('[1.1.13] LOG_STDOUT_MAX_BACKLOG_BYTES sets the backlog limit; the option wins', () => {
+    config.load({ sources: [testTool.source({ LOG_STDOUT_MAX_BACKLOG_BYTES: '10' }, 'env')] });
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const fromConfig = StdoutWriterProvider.create()
+        .stdout({ stream: stuck(), isBuffered: false })
+        .attach();
+      logger.info('first');
+      logger.info('dropped');
+      expect(fromConfig.dropped.lines).toBe(1);
+      logger.$testReset();
+      const fromOption = StdoutWriterProvider.create()
+        .stdout({ stream: stuck(), isBuffered: false, maxBacklogBytes: 100_000 })
+        .attach();
+      logger.info('first');
+      logger.info('kept');
+      expect(fromOption.dropped.lines).toBe(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

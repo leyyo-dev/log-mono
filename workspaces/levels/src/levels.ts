@@ -6,7 +6,7 @@ import {
   type LogLevel,
   type LogRules,
 } from '@leyyo/core';
-import { LogLevelsConfig } from './config.ts';
+import { LogLevelsConfig } from './config/log-levels.config.ts';
 
 /** Where a level rule comes from; later ones win: default < env < code < OTA. */
 export type LevelSource = 'default' | 'env' | 'code' | 'ota';
@@ -44,7 +44,9 @@ export interface LogLevelsOta {
   /**
    * Applies level rules key by key: a level sets the rule, `null` removes the OTA rule (the code
    * or environment rule applies again). Invalid keys or levels are skipped and logged; the change
-   * itself is logged with its actor. Returns the rejected keys.
+   * itself is logged with its actor before it applies, at `warn` through the audit logger
+   * `leyyo.audit.LogLevels` (tagged `audit`), which no OTA rule reaches (`AUDIT_LOGGER`). Returns
+   * the rejected keys.
    */
   setLevels(patch: LevelPatch, change: OtaChange): readonly string[];
   /**
@@ -86,6 +88,13 @@ export interface LogLevels extends LogRules {
 
 const LEVEL_KEY = /^(\*|[^*\s]+\.\*|[^*\s]+)$/;
 
+/**
+ * The loggers of the audit lines (`leyyo.audit` and below, e.g. `leyyo.audit.hub`): the OTA layer
+ * never reaches them, so a change over the air (`*: silent` from the hub) can neither hide itself
+ * nor the changes after it. Only the environment and the code set their levels.
+ */
+export const AUDIT_LOGGER = 'leyyo.audit';
+
 class LogLevelsImpl implements LogLevels {
   private readonly _code = new Map<string, LogLevel>();
   private readonly _ota = new Map<string, LogLevel>();
@@ -97,6 +106,8 @@ class LogLevelsImpl implements LogLevels {
         general: LogConfig | undefined;
         own: LogLevelsConfig | undefined;
         rules: Map<string, LevelRule>;
+        /** The rules without the OTA layer, for the audit loggers. */
+        auditRules: Map<string, LevelRule>;
         /** The general rule taken from the core's `LOG_LEVEL`. */
         generalRule: LevelRule;
       }
@@ -106,8 +117,11 @@ class LogLevelsImpl implements LogLevels {
 
   readonly ota: LogLevelsOta = {
     setLevels: (patch, change) => {
-      const rejected = this._patch(this._ota, patch);
+      // Written before it applies, through an audit logger OTA never reaches: a change that
+      // silences everything is still seen, and so is every change after it.
+      const rejected = this._rejectedOf(patch);
       this._logChange('ota', patch, rejected, change);
+      this._patch(this._ota, patch);
       return rejected;
     },
     setPiiKeys: (patch, change) => {
@@ -209,15 +223,14 @@ class LogLevelsImpl implements LogLevels {
         invalid.push(key);
       }
     }
-    for (const [layer, levels] of [
-      ['code', this._code],
-      ['ota', this._ota],
-    ] as const) {
-      for (const [key, level] of levels) {
-        rules.set(key, { key, level, source: layer });
-      }
+    for (const [key, level] of this._code) {
+      rules.set(key, { key, level, source: 'code' });
     }
-    this._cache = { version: this._version, general, own, rules, generalRule };
+    const auditRules = new Map(rules);
+    for (const [key, level] of this._ota) {
+      rules.set(key, { key, level, source: 'ota' });
+    }
+    this._cache = { version: this._version, general, own, rules, auditRules, generalRule };
     if (invalid.length > 0) {
       // Logged once the cache is set: the log line asks for the levels again.
       logger
@@ -229,7 +242,9 @@ class LogLevelsImpl implements LogLevels {
 
   /** The longest rule that matches a name: the name itself, a `prefix.*`, then `*`. */
   private _matchRule(name: string): LevelRule {
-    const rules = this._rules();
+    const all = this._rules();
+    const isAudit = name === AUDIT_LOGGER || name.startsWith(`${AUDIT_LOGGER}.`);
+    const rules = isAudit ? (this._cache?.auditRules ?? all) : all;
     let best: LevelRule = rules.get('*') ?? { key: '*', level: 'info', source: 'default' };
     let bestLength = -1;
     for (const rule of rules.values()) {
@@ -251,14 +266,25 @@ class LogLevelsImpl implements LogLevels {
     return best;
   }
 
+  /** The keys of a patch that are not valid (a wrong key or level). */
+  private _rejectedOf(patch: LevelPatch): string[] {
+    return Object.entries(patch)
+      .filter(([key, level]) => !this._isValid(key, level))
+      .map(([key]) => key);
+  }
+
+  private _isValid(key: string, level: LogLevel | null): boolean {
+    return (
+      LEVEL_KEY.test(key) &&
+      (level === null || (LogLevelItems as readonly string[]).includes(level))
+    );
+  }
+
   /** Applies a patch to one layer; returns the rejected keys. */
   private _patch(layer: Map<string, LogLevel>, patch: LevelPatch): string[] {
     const rejected: string[] = [];
     for (const [key, level] of Object.entries(patch)) {
-      const isValid =
-        LEVEL_KEY.test(key) &&
-        (level === null || (LogLevelItems as readonly string[]).includes(level));
-      if (!isValid) {
+      if (!this._isValid(key, level)) {
         rejected.push(key);
       } else if (level === null) {
         layer.delete(key);
@@ -297,14 +323,17 @@ class LogLevelsImpl implements LogLevels {
       });
     }
     if (change !== undefined) {
-      log.info('log levels changed', {
-        source,
-        actor: change.actor,
-        reason: change.reason,
-        changes: Object.fromEntries(
-          Object.entries(patch).filter(([key]) => !rejected.includes(key)),
-        ),
-      });
+      logger
+        .named(`${AUDIT_LOGGER}.LogLevels`)
+        .tagged('audit')
+        .warn('log levels changed', {
+          source,
+          actor: change.actor,
+          reason: change.reason,
+          changes: Object.fromEntries(
+            Object.entries(patch).filter(([key]) => !rejected.includes(key)),
+          ),
+        });
     }
   }
 }

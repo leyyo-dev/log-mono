@@ -2,6 +2,8 @@
 // loads its Symbol.metadata polyfill.
 import './guard.ts';
 
+export { DEFAULT_STDOUT_MAX_BACKLOG_BYTES, LogStdoutConfig } from './config/stdout.config.ts';
+export type { DroppedLines } from './drop-report.ts';
 export {
   StdoutWriterProvider,
   StdoutWriterSetup,

@@ -2,6 +2,8 @@
 // loads its Symbol.metadata polyfill.
 import './guard.ts';
 
+export { DEFAULT_PINO_MAX_BUFFER_BYTES, LogPinoConfig } from './config/pino.config.ts';
+export type { DroppedLines } from './drop-report.ts';
 export {
   PinoWriterProvider,
   PinoWriterSetup,

@@ -51,3 +51,17 @@ PinoWriterProvider.create()
 ```
 
 pino is installed by this package only; import it from here when the application needs it: `import { pino } from '@leyyo/log-pino'`.
+
+## A destination that does not keep up
+
+What waits in memory is bounded: `.pino({ maxBufferBytes })` or `LOG_PINO_MAX_BUFFER_BYTES` (16 MiB
+by default; the option wins; the config's value applies once the config is loaded).
+
+- `pino.destination` (stdout, a file): SonicBoom's `maxLength`; it drops a write that would pass it.
+- A transport (`pino.transport`, thread-stream) or a stream of your own: thread-stream keeps what
+  does not fit its shared buffer (4 MiB) in memory without a limit, so the writer counts the bytes
+  written after the stream signalled backpressure (`write` returned false) until `'drain'` and
+  drops beyond the limit.
+
+Dropped lines are counted (`writer.dropped`: `{ lines, bytes }`) and reported on stderr: the first
+at once, later ones at most once a minute with the count since the last report.

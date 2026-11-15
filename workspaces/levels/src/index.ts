@@ -2,8 +2,9 @@ import './guard.ts';
 import { testResets } from '@leyyo/core';
 import { logLevels } from './levels.ts';
 
-export { LogLevelsConfig } from './config.ts';
+export { LogLevelsConfig } from './config/log-levels.config.ts';
 export {
+  AUDIT_LOGGER,
   logLevels,
   type LevelMatch,
   type LevelPatch,

@@ -1,5 +1,5 @@
 import { config, DeveloperError, lifecycleExtensions, logger } from '@leyyo/core';
-import { LogStackConfig } from './config.ts';
+import { LogStackConfig } from './config/log-stack.config.ts';
 import { StackShortener } from './stack-shortener.ts';
 
 /**

@@ -106,4 +106,25 @@ describe('[1.1] levels', () => {
     const warned = lines.filter((l) => l.message === 'invalid LOG_LEVELS_RULES keys skipped');
     expect(warned.map((l) => l.fields)).toEqual([{ rejected: ['bad*key'] }]);
   });
+
+  it('[1.1.6] OTA never reaches the audit loggers; a change is written before it applies', () => {
+    const lines = logger.$testCapture();
+    config.load({ sources: [testTool.source({ LOG_LEVEL: 'info' }, 'env')] });
+    logLevels.ota.setLevels(
+      { '*': 'silent', 'leyyo.audit.*': 'silent' },
+      { actor: 'hub', reason: 'r' },
+    );
+    expect(logger.named('test.log.Any').isEnabled('error')).toBe(false);
+    expect(logger.named('leyyo.audit.hub').isEnabled('warn')).toBe(true);
+    expect(logLevels.match('leyyo.audit.hub')).toMatchObject({ level: 'info', source: 'env' });
+    const first = lines.find((l) => l.message === 'log levels changed');
+    expect(first).toMatchObject({ level: 'warn', tags: ['audit'] });
+    expect(first?.fields).toMatchObject({ actor: 'hub', changes: { '*': 'silent' } });
+    // Silenced, the next change is still written.
+    logLevels.ota.setLevels({ '*': null }, { actor: 'hub' });
+    expect(lines.filter((l) => l.message === 'log levels changed')).toHaveLength(2);
+    // The environment and the code still decide for them.
+    logLevels.setLevels({ 'leyyo.audit.*': 'error' });
+    expect(logger.named('leyyo.audit.hub').isEnabled('warn')).toBe(false);
+  });
 });
