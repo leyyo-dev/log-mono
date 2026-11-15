@@ -2,9 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, logger, provider } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { pino, PinoWriterProvider } from '@leyyo/log-pino';
 
 /** A stream that keeps the lines written to it. */
@@ -51,17 +52,17 @@ afterEach(() => {
 });
 
 describe('[1.1] pino writer', () => {
-  it('[1.1.1] writes the schema line as it is, without fields of pino', async () => {
+  test('[1.1.1] writes the schema line as it is, without fields of pino', async () => {
     const { stream, lines } = collector();
     logger.setFormat('json');
     PinoWriterProvider.create().pino({ destination: stream }).attach();
-    expect(provider.report()['log-writer']).toBe('pino');
+    assert.equal(provider.report()['log-writer'], 'pino');
     logger.named('Orders').info('order created', { orderId: 7 });
     logger.debug('not written');
     await logger.flush();
-    expect(lines()).toEqual([
+    testMatch.same(lines(), [
       {
-        time: expect.any(String) as string,
+        time: testMatch.anyOf(String),
         level: 'info',
         logger: 'Orders',
         message: 'order created',
@@ -70,7 +71,7 @@ describe('[1.1] pino writer', () => {
     ]);
   });
 
-  it('[1.1.2] writes to a file through pino.destination', async () => {
+  test('[1.1.2] writes to a file through pino.destination', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leyyo-pino-'));
     onTestFinished(() => {
       rmSync(dir, { recursive: true, force: true });
@@ -81,27 +82,30 @@ describe('[1.1] pino writer', () => {
     logger.warn('disk line', { n: 1 });
     await logger.flush();
     const [line] = readFileSync(file, 'utf8').trim().split('\n');
-    expect(JSON.parse(line ?? '')).toMatchObject({
+    testMatch.like(JSON.parse(line ?? ''), {
       level: 'warn',
       message: 'disk line',
       fields: { n: 1 },
     });
   });
 
-  it('[1.1.3] writes JSON only: text fails at start on a server', () => {
+  test('[1.1.3] writes JSON only: text fails at start on a server', () => {
     const { stream } = collector();
     PinoWriterProvider.create().pino({ destination: stream }).attach();
     config.load({ sources: [testTool.source({ LOG_FORMAT: 'text' }, 'env')] });
-    expect(() => {
-      logger.verify();
-    }).toThrow('log writer "pino" cannot write text');
+    assert.throws(
+      () => {
+        logger.verify();
+      },
+      { message: /log writer "pino" cannot write text/ },
+    );
   });
 
-  it('[1.1.4] pino comes from this package', () => {
-    expect(typeof pino).toBe('function');
-    expect(typeof pino.destination).toBe('function');
+  test('[1.1.4] pino comes from this package', () => {
+    assert.equal(typeof pino, 'function');
+    assert.equal(typeof pino.destination, 'function');
   });
-  it('[1.1.5] a failed stream does not crash the process; its lines go to the console', async () => {
+  test('[1.1.5] a failed stream does not crash the process; its lines go to the console', async () => {
     const { stream, lines } = collector();
     const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -113,20 +117,20 @@ describe('[1.1] pino writer', () => {
       logger.info('kept');
       logger.info('kept too');
       await logger.flush();
-      expect(lines()).toEqual([]);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain('ENOSPC');
-      expect(out.mock.calls.map((c) => String(c[0]))).toEqual([
-        expect.stringContaining('kept'),
-        expect.stringContaining('kept too'),
-      ]);
+      testMatch.same(lines(), []);
+      assert.equal(warn.mock.calls.length, 1);
+      assert.ok(String(warn.mock.calls[0]?.[0]).includes('ENOSPC'));
+      testMatch.same(
+        out.mock.calls.map((c) => String(c[0])),
+        [testMatch.text('kept'), testMatch.text('kept too')],
+      );
     } finally {
       out.mockRestore();
       warn.mockRestore();
     }
   });
 
-  it('[1.1.6] a stream that does not keep up gets a bounded amount; the rest is dropped and counted', () => {
+  test('[1.1.6] a stream that does not keep up gets a bounded amount; the rest is dropped and counted', () => {
     const stream = stuck();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -137,16 +141,16 @@ describe('[1.1] pino writer', () => {
       for (let index = 0; index < 100; index += 1) {
         logger.info('a line that waits', { index });
       }
-      expect(stream.writableLength).toBeLessThan(1200);
-      expect(writer.dropped.lines).toBeGreaterThan(80);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain('dropped');
+      assert.ok(stream.writableLength < 1200);
+      assert.ok(writer.dropped.lines > 80);
+      assert.equal(warn.mock.calls.length, 1);
+      assert.ok(String(warn.mock.calls[0]?.[0]).includes('dropped'));
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.7] writes again once the stream drained', async () => {
+  test('[1.1.7] writes again once the stream drained', async () => {
     const chunks: string[] = [];
     const pending: (() => void)[] = [];
     const stream = new Writable({
@@ -164,25 +168,26 @@ describe('[1.1] pino writer', () => {
         .attach();
       logger.info('first');
       logger.info('dropped');
-      expect(writer.dropped.lines).toBe(1);
+      assert.equal(writer.dropped.lines, 1);
       while (pending.length > 0) {
         pending.shift()?.();
       }
       await new Promise((r) => setImmediate(r));
       logger.info('after the drain');
-      expect(writer.dropped.lines).toBe(1);
-      expect(chunks.join('')).toContain('after the drain');
+      assert.equal(writer.dropped.lines, 1);
+      assert.ok(chunks.join('').includes('after the drain'));
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.8] pino.destination gets a buffer limit (16 MiB by default); what passes it is dropped and counted', async () => {
+  test('[1.1.8] pino.destination gets a buffer limit (16 MiB by default); what passes it is dropped and counted', async () => {
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       logger.setFormat('json');
       const byDefault = PinoWriterProvider.create().pino({ destination: logFile() }).attach();
-      expect((byDefault.native as unknown as { maxLength: number }).maxLength).toBe(
+      assert.equal(
+        (byDefault.native as unknown as { maxLength: number }).maxLength,
         16 * 1024 * 1024,
       );
       logger.$testReset();
@@ -193,36 +198,36 @@ describe('[1.1] pino writer', () => {
       logger.info('longer than ten bytes');
       logger.info('longer than ten bytes too');
       await logger.flush();
-      expect(writer.dropped.lines).toBe(2);
+      assert.equal(writer.dropped.lines, 2);
       // SonicBoom opens the file asynchronously; with every line dropped it may not exist yet.
-      expect(existsSync(file) ? readFileSync(file, 'utf8') : '').toBe('');
-      expect(warn).toHaveBeenCalledTimes(1);
+      assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : '', '');
+      assert.equal(warn.mock.calls.length, 1);
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.9] LOG_PINO_MAX_BUFFER_BYTES applies once the config is loaded; the option wins', () => {
+  test('[1.1.9] LOG_PINO_MAX_BUFFER_BYTES applies once the config is loaded; the option wins', () => {
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       logger.setFormat('json');
       const writer = PinoWriterProvider.create().pino({ destination: logFile() }).attach();
       config.load({ sources: [testTool.source({ LOG_PINO_MAX_BUFFER_BYTES: '10' }, 'env')] });
       logger.info('longer than ten bytes');
-      expect(writer.dropped.lines).toBe(1);
-      expect((writer.native as unknown as { maxLength: number }).maxLength).toBe(10);
+      assert.equal(writer.dropped.lines, 1);
+      assert.equal((writer.native as unknown as { maxLength: number }).maxLength, 10);
       logger.$testReset();
       const byOption = PinoWriterProvider.create()
         .pino({ destination: logFile(), maxBufferBytes: 100_000 })
         .attach();
       logger.info('kept');
-      expect(byOption.dropped.lines).toBe(0);
+      assert.equal(byOption.dropped.lines, 0);
     } finally {
       warn.mockRestore();
     }
   });
 
-  it(
+  test(
     '[1.1.10] a transport whose worker does not keep up keeps a bounded amount in memory',
     { timeout: 20_000 },
     async () => {
@@ -241,8 +246,8 @@ describe('[1.1] pino writer', () => {
         for (let index = 0; index < 60_000; index += 1) {
           logger.info(line);
         }
-        expect(writer.dropped.lines).toBeGreaterThan(0);
-        expect(warn).toHaveBeenCalledTimes(1);
+        assert.ok(writer.dropped.lines > 0);
+        assert.equal(warn.mock.calls.length, 1);
         // What was kept still reaches the worker; end() waits for it.
         const ended = new Promise((resolve) => {
           (writer.native as unknown as NodeJS.EventEmitter).once('close', resolve);

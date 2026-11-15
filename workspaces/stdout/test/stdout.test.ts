@@ -1,7 +1,8 @@
 import { Writable } from 'node:stream';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, logger } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { StdoutWriterProvider } from '@leyyo/log-stdout';
 
 /** A stream that keeps what is written to it. */
@@ -51,61 +52,61 @@ afterEach(() => {
 });
 
 describe('[1.1] stdout writer', () => {
-  it('[1.1.1] buffers lines and writes them together', async () => {
+  test('[1.1.1] buffers lines and writes them together', async () => {
     const { stream, chunks } = collector();
     logger.setFormat('json');
     StdoutWriterProvider.create().stdout({ stream }).attach();
     logger.info('first', { n: 1 });
     logger.info('second', { n: 2 });
-    expect(chunks).toHaveLength(0);
+    assert.equal(chunks.length, 0);
     await logger.flush();
-    expect(chunks).toHaveLength(1);
+    assert.equal(chunks.length, 1);
     const lines = (chunks[0] ?? '')
       .trim()
       .split('\n')
       .map((l) => JSON.parse(l) as unknown);
-    expect(lines).toMatchObject([
+    testMatch.like(lines, [
       { message: 'first', fields: { n: 1 } },
       { message: 'second', fields: { n: 2 } },
     ]);
   });
 
-  it('[1.1.2] is the writer of the logger once attached', () => {
+  test('[1.1.2] is the writer of the logger once attached', () => {
     const { stream } = collector();
     const writer = StdoutWriterProvider.create().stdout({ stream }).attach();
-    expect(logger.writer).toBe(writer);
+    assert.equal(logger.writer, writer);
   });
 
-  it('[1.1.3] flush returns when the stream fails or closes instead of waiting for a drain', async () => {
+  test('[1.1.3] flush returns when the stream fails or closes instead of waiting for a drain', async () => {
     const failing = stuck();
     StdoutWriterProvider.create().stdout({ stream: failing }).attach();
     logger.info('first');
     const flushed = logger.flush();
     failing.destroy(Object.assign(new Error('gone'), { code: 'EPIPE' }));
-    await expect(flushed).resolves.toBeUndefined();
+    await assert.doesNotReject(flushed);
     logger.$testReset();
     const closing = stuck();
     StdoutWriterProvider.create().stdout({ stream: closing }).attach();
     logger.info('first');
     const closed = logger.flush();
     closing.destroy();
-    await expect(closed).resolves.toBeUndefined();
+    await assert.doesNotReject(closed);
   });
 
-  it('[1.1.4] flush gives up after a timeout when the stream never drains', async () => {
+  test('[1.1.4] flush gives up after a timeout when the stream never drains', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       StdoutWriterProvider.create().stdout({ stream: stuck() }).attach();
       logger.info('first');
       const flushed = logger.flush();
       await vi.advanceTimersByTimeAsync(5000);
-      await expect(flushed).resolves.toBeUndefined();
+      await assert.doesNotReject(flushed);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('[1.1.5] EPIPE does not crash the process and stops the writes, without a warning', async () => {
+  test('[1.1.5] EPIPE does not crash the process and stops the writes, without a warning', async () => {
     const { stream, chunks } = collector();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -113,39 +114,39 @@ describe('[1.1] stdout writer', () => {
       stream.emit('error', Object.assign(new Error('broken pipe'), { code: 'EPIPE' }));
       logger.info('dropped');
       await logger.flush();
-      expect(chunks).toHaveLength(0);
-      expect(warn).not.toHaveBeenCalled();
+      assert.equal(chunks.length, 0);
+      assert.equal(warn.mock.calls.length, 0);
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.6] another stream error is reported once on stderr', () => {
+  test('[1.1.6] another stream error is reported once on stderr', () => {
     const { stream } = collector();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       StdoutWriterProvider.create().stdout({ stream }).attach();
       stream.emit('error', Object.assign(new Error('no space'), { code: 'ENOSPC' }));
       stream.emit('error', Object.assign(new Error('no space'), { code: 'ENOSPC' }));
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain('no space');
+      assert.equal(warn.mock.calls.length, 1);
+      assert.ok(String(warn.mock.calls[0]?.[0]).includes('no space'));
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.7] buffered lines of any stream are drained on exit; the listener goes once they are written', async () => {
+  test('[1.1.7] buffered lines of any stream are drained on exit; the listener goes once they are written', async () => {
     const { stream, chunks } = collector();
     const before = process.listenerCount('exit');
     StdoutWriterProvider.create().stdout({ stream }).attach();
     logger.info('first');
-    expect(process.listenerCount('exit')).toBe(before + 1);
+    assert.equal(process.listenerCount('exit'), before + 1);
     process.listeners('exit').at(-1)?.call(process, 0);
-    expect(process.listenerCount('exit')).toBe(before);
+    assert.equal(process.listenerCount('exit'), before);
     await logger.flush();
-    expect(chunks.join('')).toContain('first');
+    assert.ok(chunks.join('').includes('first'));
   });
-  it('[1.1.8] a stderr that fails too while the failure is reported does not crash the process', async () => {
+  test('[1.1.8] a stderr that fails too while the failure is reported does not crash the process', async () => {
     const { stream } = collector();
     const before = process.stderr.listeners('error');
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => {
@@ -159,7 +160,7 @@ describe('[1.1] stdout writer', () => {
       StdoutWriterProvider.create().stdout({ stream }).attach();
       stream.emit('error', Object.assign(new Error('no space'), { code: 'ENOSPC' }));
       await new Promise((r) => setImmediate(r));
-      expect(write).toHaveBeenCalledTimes(1);
+      assert.equal(write.mock.calls.length, 1);
     } finally {
       write.mockRestore();
       for (const listener of process.stderr.listeners('error')) {
@@ -170,7 +171,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  it('[1.1.9] a stream that never drains keeps a bounded backlog; the rest is dropped and counted', () => {
+  test('[1.1.9] a stream that never drains keeps a bounded backlog; the rest is dropped and counted', () => {
     const stream = stuck();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -182,25 +183,25 @@ describe('[1.1] stdout writer', () => {
         logger.info('a line that waits', { index });
       }
       // One line went to the stream; about 1000 bytes wait; the rest is dropped.
-      expect(stream.writableLength).toBeLessThan(200);
-      expect(writer.dropped.lines).toBeGreaterThan(80);
-      expect(writer.dropped.lines).toBeLessThan(100);
-      expect(writer.dropped.bytes).toBeGreaterThan(80 * 50);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]?.[0])).toContain('dropped');
+      assert.ok(stream.writableLength < 200);
+      assert.ok(writer.dropped.lines > 80);
+      assert.ok(writer.dropped.lines < 100);
+      assert.ok(writer.dropped.bytes > 80 * 50);
+      assert.equal(warn.mock.calls.length, 1);
+      assert.ok(String(warn.mock.calls[0]?.[0]).includes('dropped'));
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('[1.1.10] the backlog is written in order once the stream drains', async () => {
+  test('[1.1.10] the backlog is written in order once the stream drains', async () => {
     const { stream, chunks, release } = gated();
     logger.setFormat('json');
     const writer = StdoutWriterProvider.create().stdout({ stream, isBuffered: false }).attach();
     for (let index = 0; index < 20; index += 1) {
       logger.info('line', { index });
     }
-    expect(chunks).toHaveLength(1);
+    assert.equal(chunks.length, 1);
     // flush listens to 'drain' before the writer's own listener of a later round does.
     const flushed = logger.flush();
     for (let round = 0; round < 10 && chunks.join('').split('\n').length <= 20; round += 1) {
@@ -214,11 +215,14 @@ describe('[1.1] stdout writer', () => {
       .trim()
       .split('\n')
       .map((l) => (JSON.parse(l) as { fields: { index: number } }).fields.index);
-    expect(indexes).toEqual(Array.from({ length: 20 }, (_, index) => index));
-    expect(writer.dropped).toEqual({ lines: 0, bytes: 0 });
+    testMatch.same(
+      indexes,
+      Array.from({ length: 20 }, (_, index) => index),
+    );
+    testMatch.same(writer.dropped, { lines: 0, bytes: 0 });
   });
 
-  it('[1.1.11] writers created again and again add one error listener to a stream', () => {
+  test('[1.1.11] writers created again and again add one error listener to a stream', () => {
     const { stream } = collector();
     const before = stream.listenerCount('error');
     const stdoutBefore = process.stdout.listenerCount('error');
@@ -228,11 +232,11 @@ describe('[1.1] stdout writer', () => {
       logger.$testReset();
       StdoutWriterProvider.create().attach();
     }
-    expect(stream.listenerCount('error')).toBe(before + 1);
-    expect(process.stdout.listenerCount('error')).toBeLessThanOrEqual(stdoutBefore + 1);
+    assert.equal(stream.listenerCount('error'), before + 1);
+    assert.ok(process.stdout.listenerCount('error') <= stdoutBefore + 1);
   });
 
-  it('[1.1.12] drops are reported at most once a minute, with the count since the last report', async () => {
+  test('[1.1.12] drops are reported at most once a minute, with the count since the last report', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -241,22 +245,22 @@ describe('[1.1] stdout writer', () => {
         .attach();
       logger.info('first');
       logger.info('dropped 1');
-      expect(warn).toHaveBeenCalledTimes(1);
+      assert.equal(warn.mock.calls.length, 1);
       logger.info('dropped 2');
       logger.info('dropped 3');
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(warn).toHaveBeenCalledTimes(1);
+      assert.equal(warn.mock.calls.length, 1);
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(warn).toHaveBeenCalledTimes(2);
-      expect(String(warn.mock.calls[1]?.[0])).toContain('2 lines');
-      expect(writer.dropped.lines).toBe(3);
+      assert.equal(warn.mock.calls.length, 2);
+      assert.ok(String(warn.mock.calls[1]?.[0]).includes('2 lines'));
+      assert.equal(writer.dropped.lines, 3);
     } finally {
       warn.mockRestore();
       vi.useRealTimers();
     }
   });
 
-  it('[1.1.13] LOG_STDOUT_MAX_BACKLOG_BYTES sets the backlog limit; the option wins', () => {
+  test('[1.1.13] LOG_STDOUT_MAX_BACKLOG_BYTES sets the backlog limit; the option wins', () => {
     config.load({ sources: [testTool.source({ LOG_STDOUT_MAX_BACKLOG_BYTES: '10' }, 'env')] });
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -265,14 +269,14 @@ describe('[1.1] stdout writer', () => {
         .attach();
       logger.info('first');
       logger.info('dropped');
-      expect(fromConfig.dropped.lines).toBe(1);
+      assert.equal(fromConfig.dropped.lines, 1);
       logger.$testReset();
       const fromOption = StdoutWriterProvider.create()
         .stdout({ stream: stuck(), isBuffered: false, maxBacklogBytes: 100_000 })
         .attach();
       logger.info('first');
       logger.info('kept');
-      expect(fromOption.dropped.lines).toBe(0);
+      assert.equal(fromOption.dropped.lines, 0);
     } finally {
       warn.mockRestore();
     }

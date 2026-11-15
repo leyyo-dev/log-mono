@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { BaseError, logger } from '@leyyo/core';
 import { logStack } from '@leyyo/log-stack';
 
@@ -8,13 +10,15 @@ afterEach(() => {
 });
 
 describe('[1.1] stacks', () => {
-  it('[1.1.1] are shortened: project, node_modules, scopes, dist and src, internal frames', () => {
+  test('[1.1.1] are shortened: project, node_modules, scopes, dist and src, internal frames', () => {
     logStack.install();
     const lines = logger.$testCapture();
     logStack.addPrefix('/srv/app');
     logStack.addShortcut('m', 'mercedes');
-    expect(() => logStack.addShortcut('m', 'other')).toThrow('#m already stands for @mercedes');
-    expect(() => logStack.addShortcut('l', 'leyyo')).toThrow('other than leyyo');
+    assert.throws(() => logStack.addShortcut('m', 'other'), {
+      message: /#m already stands for @mercedes/,
+    });
+    assert.throws(() => logStack.addShortcut('l', 'leyyo'), { message: /other than leyyo/ });
     const error = new BaseError('boom');
     error.stack = [
       'BaseError: boom',
@@ -26,7 +30,8 @@ describe('[1.1] stacks', () => {
       '    at /srv/app/src/main.ts:3:1',
     ].join('\n');
     logger.error('failed', error);
-    expect(lines[0]?.error?.stack).toBe(
+    assert.equal(
+      lines[0]?.error?.stack,
       [
         'BaseError: boom',
         '    at OrderService.save (~/orders/service:42:7)',
@@ -36,36 +41,42 @@ describe('[1.1] stacks', () => {
         '    at ~/main:3:1',
       ].join('\n'),
     );
-    expect(logStack.legend()).toContain('$=node_modules, #m=@mercedes, #_=@leyyo');
-    expect(logStack.legend()).toContain(`${process.cwd()}/`);
+    assert.ok(logStack.legend().includes('$=node_modules, #m=@mercedes, #_=@leyyo'));
+    assert.ok(logStack.legend().includes(`${process.cwd()}/`));
   });
 
-  it('[1.1.2] compact and strip folders are set once', () => {
+  test('[1.1.2] compact and strip folders are set once', () => {
     logStack.setCompact(false);
-    expect(() => logStack.setCompact(true)).toThrow(
-      expect.objectContaining({ code: 'leyyo.log.stack.already-set' }) as Error,
+    assert.throws(
+      () => logStack.setCompact(true),
+      testMatch.error({ code: 'leyyo.log.stack.already-set' }),
     );
     logStack.setStripDirs(['lib']);
-    expect(() => logStack.setStripDirs(['dist'])).toThrow(
-      expect.objectContaining({ code: 'leyyo.log.stack.already-set' }) as Error,
+    assert.throws(
+      () => logStack.setStripDirs(['dist']),
+      testMatch.error({ code: 'leyyo.log.stack.already-set' }),
     );
-    expect(logStack.shorten('    at x (/a/node_modules/y/lib/z.js:1:1)')).toBe(
+    assert.equal(
+      logStack.shorten('    at x (/a/node_modules/y/lib/z.js:1:1)'),
       '    at x (/a/node_modules/y/lib/z.js:1:1)',
     );
   });
 
-  it('[1.1.3] bin and names that are not one folder are never strip folders', () => {
-    expect(() => logStack.setStripDirs(['dist', 'bin'])).toThrow(
-      expect.objectContaining({
+  test('[1.1.3] bin and names that are not one folder are never strip folders', () => {
+    assert.throws(
+      () => logStack.setStripDirs(['dist', 'bin']),
+      testMatch.error({
         code: 'leyyo.log.stack.invalid-strip-dir',
-        params: expect.objectContaining({ dirs: ['bin'] }) as unknown,
-      }) as Error,
+        params: { dirs: ['bin'] },
+      }),
     );
-    expect(() => logStack.setStripDirs(['a/b'])).toThrow(
-      expect.objectContaining({ code: 'leyyo.log.stack.invalid-strip-dir' }) as Error,
+    assert.throws(
+      () => logStack.setStripDirs(['a/b']),
+      testMatch.error({ code: 'leyyo.log.stack.invalid-strip-dir' }),
     );
-    expect(() => logStack.setStripDirs([''])).toThrow(
-      expect.objectContaining({ code: 'leyyo.log.stack.invalid-strip-dir' }) as Error,
+    assert.throws(
+      () => logStack.setStripDirs(['']),
+      testMatch.error({ code: 'leyyo.log.stack.invalid-strip-dir' }),
     );
     logStack.setStripDirs(['lib']);
   });
