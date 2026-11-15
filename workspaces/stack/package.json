@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-stack",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Shorter stacks in the log lines of the Leyyo platform: the project as ~/, node_modules as $/, npm scopes as #letters, no internal frames",
   "keywords": [
     "leyyo",

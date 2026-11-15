@@ -80,4 +80,20 @@ describe('[1.1] stacks', () => {
     );
     logStack.setStripDirs(['lib']);
   });
+
+  test('[1.1.4] a long line with many parentheses is shortened in linear time', () => {
+    const line = `    at ${'('.repeat(64_000)}x`;
+    const startedAt = performance.now();
+    assert.equal(logStack.shorten(line), line);
+    assert.equal(
+      logStack.shorten(`    at ${'a ('.repeat(20_000)}`),
+      `    at ${'a ('.repeat(20_000)}`,
+    );
+    // Quadratic matching took over a second for 32 000 characters; linear takes a few ms.
+    assert.ok(performance.now() - startedAt < 200, 'shortening took too long');
+    assert.equal(
+      logStack.shorten('    at x (y) (/a/node_modules/y/lib/z.js:1:1)'),
+      '    at x (y) (/a/$/y/lib/z.js:1:1)',
+    );
+  });
 });

@@ -12,7 +12,9 @@ export interface StackSettings {
 
 const TTL_MS = 10 * 60_000;
 const MAX_PATHS = 5000;
-const FRAME_WITH_NAME = /^(\s*at .*?\()(.+?)(:\d+:\d+)?(\))$/;
+// `[^(]*\(` stops at the first `(` in one way; `.*?\(` tried every `(` of a line again, so a long
+// line with many `(` (an error message that echoes a value) took quadratic time (ReDoS).
+const FRAME_WITH_NAME = /^(\s*at [^(]*\()(.+?)(:\d+:\d+)?(\))$/;
 const FRAME_BARE = /^(\s*at )(.+?)(:\d+:\d+)?$/;
 const EXTENSION = /\.(?:[cm]?[jt]s)$/;
 
