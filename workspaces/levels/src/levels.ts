@@ -54,6 +54,7 @@ export interface LogLevelsOta {
    * the code or the built-in list cannot be removed, so OTA only widens the masking. Invalid
    * entries are skipped and logged; the change is logged with its actor. Returns the rejected
    * keys.
+   * @see GDPR
    */
   setPiiKeys(patch: PiiKeyPatch, change: OtaChange): readonly string[];
 }
