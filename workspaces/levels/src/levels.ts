@@ -90,6 +90,24 @@ export interface LogLevels extends LogRules {
 const LEVEL_KEY = /^(\*|[^*\s]+\.\*|[^*\s]+)$/;
 
 /**
+ * The most rules the OTA layer holds, and the most PII keys OTA adds: what comes over the air is
+ * signed, still a sender with a bug must not grow the maps (and the walk of `match`) without end.
+ * Entries past it are rejected and logged; removing entries makes room again.
+ */
+const MAX_OTA_ENTRIES = 1000;
+/** The longest key OTA may set, a rule key or a PII key, in characters. */
+const MAX_OTA_KEY_LENGTH = 256;
+
+/** The bounds of a layer: how many entries it holds and how long a key may be. */
+interface LayerLimit {
+  readonly maxEntries: number;
+  readonly maxKeyLength: number;
+}
+
+/** The bounds of the OTA layer and of the PII keys OTA adds. */
+const OTA_LIMIT: LayerLimit = { maxEntries: MAX_OTA_ENTRIES, maxKeyLength: MAX_OTA_KEY_LENGTH };
+
+/**
  * The loggers of the audit lines (`leyyo.audit` and below, e.g. `leyyo.audit.hub`): the OTA layer
  * never reaches them, so a change over the air (`*: silent` from the hub) can neither hide itself
  * nor the changes after it. Only the environment and the code set their levels.
@@ -120,9 +138,9 @@ class LogLevelsImpl implements LogLevels {
     setLevels: (patch, change) => {
       // Written before it applies, through an audit logger OTA never reaches: a change that
       // silences everything is still seen, and so is every change after it.
-      const rejected = this._rejectedOf(patch);
+      const rejected = this._rejectedOf(patch, this._ota, OTA_LIMIT);
       this._logChange('ota', patch, rejected, change);
-      this._patch(this._ota, patch);
+      this._patch(this._ota, patch, OTA_LIMIT);
       return rejected;
     },
     setPiiKeys: (patch, change) => {
@@ -130,7 +148,14 @@ class LogLevelsImpl implements LogLevels {
       // OTA data comes from outside: the values are checked, whatever the type says.
       for (const [key, value] of Object.entries(patch as Readonly<Record<string, unknown>>)) {
         const name = key.trim().toLowerCase();
-        if (name === '' || (value !== true && value !== null)) {
+        if (
+          name === '' ||
+          name.length > OTA_LIMIT.maxKeyLength ||
+          (value !== true && value !== null) ||
+          (value === true &&
+            !this._otaPiiKeys.has(name) &&
+            this._otaPiiKeys.size >= OTA_LIMIT.maxEntries)
+        ) {
           rejected.push(key);
         } else if (value) {
           this._otaPiiKeys.add(name);
@@ -267,11 +292,35 @@ class LogLevelsImpl implements LogLevels {
     return best;
   }
 
-  /** The keys of a patch that are not valid (a wrong key or level). */
-  private _rejectedOf(patch: LevelPatch): string[] {
-    return Object.entries(patch)
-      .filter(([key, level]) => !this._isValid(key, level))
-      .map(([key]) => key);
+  /**
+   * The keys of a patch that are not valid (a wrong key or level) or, with a limit, do not fit
+   * into the layer: a key that is too long, or a new key once the layer is full.
+   */
+  private _rejectedOf(
+    patch: LevelPatch,
+    layer?: ReadonlyMap<string, LogLevel>,
+    limit?: LayerLimit,
+  ): string[] {
+    const rejected: string[] = [];
+    let size = layer?.size ?? 0;
+    for (const [key, level] of Object.entries(patch)) {
+      if (!this._isValid(key, level)) {
+        rejected.push(key);
+      } else if (layer !== undefined && limit !== undefined) {
+        if (key.length > limit.maxKeyLength) {
+          rejected.push(key);
+        } else if (level === null) {
+          size -= layer.has(key) ? 1 : 0;
+        } else if (!layer.has(key)) {
+          if (size >= limit.maxEntries) {
+            rejected.push(key);
+          } else {
+            size += 1;
+          }
+        }
+      }
+    }
+    return rejected;
   }
 
   private _isValid(key: string, level: LogLevel | null): boolean {
@@ -281,12 +330,13 @@ class LogLevelsImpl implements LogLevels {
     );
   }
 
-  /** Applies a patch to one layer; returns the rejected keys. */
-  private _patch(layer: Map<string, LogLevel>, patch: LevelPatch): string[] {
-    const rejected: string[] = [];
+  /** Applies a patch to one layer, within its limit when it has one; returns the rejected keys. */
+  private _patch(layer: Map<string, LogLevel>, patch: LevelPatch, limit?: LayerLimit): string[] {
+    const rejected = this._rejectedOf(patch, layer, limit);
+    const skipped = new Set(rejected);
     for (const [key, level] of Object.entries(patch)) {
-      if (!this._isValid(key, level)) {
-        rejected.push(key);
+      if (skipped.has(key)) {
+        continue;
       } else if (level === null) {
         layer.delete(key);
       } else {

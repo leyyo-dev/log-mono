@@ -51,8 +51,9 @@ StdoutWriterProvider.create().attach();
 
 `.stdout({ stream, isBuffered })` sets another stream or turns the buffer off; `.writer({ textFormatter })`
 builds the text lines. `logger.flush()` waits until the buffered lines are written (until the
-stream drains, fails or closes, at most 5 seconds); lines still buffered are written when the
-process exits. A stream that fails (EPIPE of `node app | head`, a full disk) does not crash the
+stream drains, fails or closes, at most `.stdout({ flushTimeoutMs })` or
+`LOG_STDOUT_FLUSH_TIMEOUT_MS`, 5 seconds by default, the option wins; `0` waits as long as the
+stream takes); lines still buffered are written when the process exits. A stream that fails (EPIPE of `node app | head`, a full disk) does not crash the
 process: the writer stops writing and reports errors other than EPIPE once on stderr.
 
 ## A stream that does not keep up

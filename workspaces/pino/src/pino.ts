@@ -89,6 +89,15 @@ interface Flushable {
  * writes it, so a line is exactly the schema's JSON. JSON only.
  * `PinoWriterProvider.create().pino({ transport: { target: 'pino/file' } }).attach()`.
  */
+/**
+ * Swallows errors of stderr once the writer reports on it: a stderr that fails too must not end
+ * the process through an 'error' event without a listener. Added once per process.
+ */
+const ignoreStderrError = (): void => undefined;
+
+/**
+ *
+ */
 export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
   readonly formats: readonly LogFormat[] = ['json'];
   readonly native: DestinationStream;
@@ -180,9 +189,7 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
       const timer =
         timeoutMs > 0
           ? setTimeout(() => {
-              process.stderr.write(
-                `[${this.label}] log flush timed out after ${String(timeoutMs)} ms; lines it held may be lost\n`,
-              );
+              this._reportTimeout(timeoutMs);
               resolve();
             }, timeoutMs)
           : undefined;
@@ -198,6 +205,27 @@ export class PinoWriterProvider extends LogWriterProvider<DestinationStream> {
         done();
       }
     });
+  }
+
+  /**
+   * Reports a flush that timed out on stderr. A stderr that fails too must neither throw in the
+   * timer (an uncaught exception) nor end the process through an 'error' event without a
+   * listener, so the write is guarded like the drop report's.
+   */
+  private _reportTimeout(timeoutMs: number): void {
+    const stderr = process.stderr;
+    // stderr reports a failed write as an 'error' event after the write returned, so the
+    // listener stays; a write that throws at once is caught.
+    if (!stderr.listeners('error').includes(ignoreStderrError)) {
+      stderr.on('error', ignoreStderrError);
+    }
+    try {
+      stderr.write(
+        `[${this.label}] log flush timed out after ${String(timeoutMs)} ms; lines it held may be lost\n`,
+      );
+    } catch {
+      // Nothing is left to report on.
+    }
   }
 
   /** The longest wait of a flush: the options, the config once loaded, else the default. */

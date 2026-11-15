@@ -59,6 +59,8 @@ the core; a `*` rule of any layer (`LOG_LEVELS_RULES=*=debug` too) replaces it. 
 
 `logLevels.match(name)` tells the level and the rule it comes from; `logLevels.levels()` lists
 the rules in effect. `logLevels.ota.setPiiKeys(patch, change)` adds masked keys over the air.
+The OTA layer holds at most 1000 rules and 1000 PII keys, each key at most 256 characters; entries
+past the limit are rejected (returned and logged), and removing entries makes room again.
 
 The OTA layer never reaches the audit loggers, `leyyo.audit` and below (`AUDIT_LOGGER`): only the
 environment and the code set their levels. An OTA change of the levels is written before it

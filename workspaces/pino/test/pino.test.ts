@@ -277,4 +277,21 @@ describe('[1.1] pino writer', () => {
       warn.mockRestore();
     }
   });
+
+  test('[1.1.12] a stderr that throws while a flush timeout is reported neither throws nor hangs', async () => {
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => {
+      throw new Error('EPIPE');
+    });
+    try {
+      const stream = Object.assign(collector().stream, { flush: () => undefined });
+      const writer = PinoWriterProvider.create()
+        .pino({ destination: stream, flushTimeoutMs: 20 })
+        .attach();
+      await assert.doesNotReject(writer.flush());
+      assert.equal(write.mock.calls.length, 1);
+      assert.ok(process.stderr.listenerCount('error') >= 1);
+    } finally {
+      write.mockRestore();
+    }
+  });
 });

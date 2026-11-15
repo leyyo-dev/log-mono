@@ -281,4 +281,45 @@ describe('[1.1] stdout writer', () => {
       warn.mockRestore();
     }
   });
+  test('[1.1.14] LOG_STDOUT_FLUSH_TIMEOUT_MS bounds a flush; the option wins; 0 waits for the stream', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const settled = (promise: Promise<void>): { readonly isDone: boolean } => {
+      const state = { isDone: false };
+      void promise.then(() => {
+        state.isDone = true;
+      });
+      return state;
+    };
+    try {
+      config.load({ sources: [testTool.source({ LOG_STDOUT_FLUSH_TIMEOUT_MS: '50' }, 'env')] });
+      StdoutWriterProvider.create().stdout({ stream: stuck() }).attach();
+      logger.info('first');
+      const fromConfig = settled(logger.flush());
+      await vi.advanceTimersByTimeAsync(49);
+      assert.equal(fromConfig.isDone, false);
+      await vi.advanceTimersByTimeAsync(1);
+      assert.equal(fromConfig.isDone, true);
+
+      logger.$testReset();
+      StdoutWriterProvider.create().stdout({ stream: stuck(), flushTimeoutMs: 20 }).attach();
+      logger.info('first');
+      const fromOption = settled(logger.flush());
+      await vi.advanceTimersByTimeAsync(20);
+      assert.equal(fromOption.isDone, true);
+
+      logger.$testReset();
+      const { stream, release } = gated();
+      StdoutWriterProvider.create().stdout({ stream, flushTimeoutMs: 0 }).attach();
+      logger.info('a line longer than the high water mark of the stream');
+      const unbounded = settled(logger.flush());
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(unbounded.isDone, false);
+      release();
+      await vi.waitFor(() => {
+        assert.equal(unbounded.isDone, true);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

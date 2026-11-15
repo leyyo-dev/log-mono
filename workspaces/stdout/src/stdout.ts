@@ -10,7 +10,11 @@ import {
   type LogWriterSetupOptions,
   type ProviderFactory,
 } from '@leyyo/core';
-import { DEFAULT_STDOUT_MAX_BACKLOG_BYTES, LogStdoutConfig } from './config/stdout.config.ts';
+import {
+  DEFAULT_STDOUT_FLUSH_TIMEOUT_MS,
+  DEFAULT_STDOUT_MAX_BACKLOG_BYTES,
+  LogStdoutConfig,
+} from './config/stdout.config.ts';
 
 /** Options of `.stdout(...)`. */
 export interface StdoutOptions {
@@ -28,6 +32,12 @@ export interface StdoutOptions {
    * at most once a minute. `LOG_STDOUT_MAX_BACKLOG_BYTES`, 16 MiB by default.
    */
   readonly maxBacklogBytes?: number;
+  /**
+   * The longest wait of `flush()` for the stream to drain, in milliseconds; what the stream still
+   * holds then may be lost. `LOG_STDOUT_FLUSH_TIMEOUT_MS`, 5 seconds by default; `0` waits as long
+   * as the stream takes.
+   */
+  readonly flushTimeoutMs?: number;
 }
 
 /** Options a stdout writer setup collects. */
@@ -61,9 +71,6 @@ const ignoreStderrError = (): void => undefined;
  */
 const writersOf = new WeakMap<Writable, Set<WeakRef<StdoutWriterProvider>>>();
 
-/** How long `flush()` waits for the stream to drain before it gives up. */
-const FLUSH_TIMEOUT_MS = 5000;
-
 /**
  * Writes one line per record, JSON or text, to stdout (or another stream): what a container
  * platform collects: `StdoutWriterProvider.create().attach()`.
@@ -84,6 +91,8 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
   private _backlogBytes = 0;
   /** `maxBacklogBytes` of the options; the config's value (or the default) otherwise. */
   private readonly _maxBacklogBytes: number | undefined;
+  /** `flushTimeoutMs` of the options; the config's value (or the default) otherwise. */
+  private readonly _flushTimeoutMs: number | undefined;
   private readonly _drops: LogDropReport;
   private readonly _onDrain = (): void => {
     this._isWaiting = false;
@@ -126,6 +135,7 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
     this.native = stream ?? process.stdout;
     this._isBuffered = options.stdout?.isBuffered ?? true;
     this._maxBacklogBytes = options.stdout?.maxBacklogBytes;
+    this._flushTimeoutMs = options.stdout?.flushTimeoutMs;
     this._drops = new LogDropReport(this.label, this.native === process.stderr);
     // A broken pipe (`node app | head`) or a full disk must not crash the process: the writer
     // stops writing; only errors other than EPIPE are reported, once, on stderr.
@@ -167,7 +177,8 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
 
   /**
    * Writes the buffered lines and waits until the stream took them and the backlog: until it
-   * drains with nothing left, fails or closes, at most 5 seconds.
+   * drains with nothing left, fails or closes, at most `flushTimeoutMs` (5 seconds by default;
+   * `0` waits as long as the stream takes).
    */
   override flush(): Promise<void> {
     this._drain();
@@ -194,8 +205,9 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
           }
         });
       };
-      const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
-      timer.unref();
+      const timeoutMs = this._flushTimeoutOf();
+      const timer = timeoutMs > 0 ? setTimeout(done, timeoutMs) : undefined;
+      timer?.unref();
       stream.on('drain', onDrain);
       stream.once('error', done);
       stream.once('close', done);
@@ -284,6 +296,22 @@ export class StdoutWriterProvider extends LogWriterProvider<Writable> {
       this._isWaiting = true;
       this.native.once('drain', this._onDrain);
     }
+  }
+
+  /**
+   * The longest wait of a flush: the option, the config once loaded, else the default; `0` waits
+   * as long as the stream takes, a negative value is the default.
+   */
+  private _flushTimeoutOf(): number {
+    let timeoutMs = this._flushTimeoutMs;
+    if (timeoutMs === undefined && config.isLoaded) {
+      try {
+        timeoutMs = config.get(LogStdoutConfig).flushTimeoutMs;
+      } catch {
+        timeoutMs = undefined;
+      }
+    }
+    return timeoutMs !== undefined && timeoutMs >= 0 ? timeoutMs : DEFAULT_STDOUT_FLUSH_TIMEOUT_MS;
   }
 
   /** The backlog's limit: the option, the config or the default; a value below 1 is the default. */

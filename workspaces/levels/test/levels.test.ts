@@ -135,4 +135,44 @@ describe('[1.1] levels', () => {
     logLevels.setLevels({ 'leyyo.audit.*': 'error' });
     assert.equal(logger.named('leyyo.audit.hub').isEnabled('warn'), false);
   });
+
+  test('[1.1.7] OTA holds at most 1000 rules and PII keys of at most 256 characters', () => {
+    const full = Object.fromEntries(
+      Array.from({ length: 1000 }, (_, index) => [
+        `test.ota.Logger${String(index)}`,
+        'debug' as const,
+      ]),
+    );
+    assert.deepEqual(logLevels.ota.setLevels(full, { actor: 'hub' }), []);
+    const long = `test.${'x'.repeat(256)}`;
+    // A new key past the limit and a key that is too long are rejected; a known key still changes.
+    assert.deepEqual(
+      logLevels.ota.setLevels(
+        { 'test.ota.New': 'debug', 'test.ota.Logger0': 'trace', [long]: 'debug' },
+        { actor: 'hub' },
+      ),
+      ['test.ota.New', long],
+    );
+    testMatch.like(logLevels.match('test.ota.Logger0'), { level: 'trace', source: 'ota' });
+    // Removing a rule makes room for a new one in the same patch.
+    assert.deepEqual(
+      logLevels.ota.setLevels(
+        { 'test.ota.Logger1': null, 'test.ota.New': 'debug' },
+        { actor: 'hub' },
+      ),
+      [],
+    );
+    const keys = Object.fromEntries(
+      Array.from({ length: 1000 }, (_, index) => [`key${String(index)}`, true as const]),
+    );
+    assert.deepEqual(logLevels.ota.setPiiKeys(keys, { actor: 'hub' }), []);
+    assert.deepEqual(
+      logLevels.ota.setPiiKeys(
+        { extra: true, key0: true, ['k'.repeat(257)]: true },
+        { actor: 'hub' },
+      ),
+      ['extra', 'k'.repeat(257)],
+    );
+    assert.equal(logLevels.piiKeys().length, 1000);
+  });
 });

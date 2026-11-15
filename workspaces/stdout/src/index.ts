@@ -2,7 +2,11 @@
 // loads its Symbol.metadata polyfill.
 import './guard.ts';
 
-export { DEFAULT_STDOUT_MAX_BACKLOG_BYTES, LogStdoutConfig } from './config/stdout.config.ts';
+export {
+  DEFAULT_STDOUT_FLUSH_TIMEOUT_MS,
+  DEFAULT_STDOUT_MAX_BACKLOG_BYTES,
+  LogStdoutConfig,
+} from './config/stdout.config.ts';
 // The drops of the writer, kept under the name the package gave them before @leyyo/core held them.
 export type { LogDroppedLines as DroppedLines } from '@leyyo/core';
 export {
