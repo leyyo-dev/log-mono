@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-ecs",
-  "version": "4.1.23",
+  "version": "2.0.0",
   "description": "Leyyo log schema for Elastic: Elastic Common Schema lines and the Elasticsearch index template",
   "keywords": [
     "leyyo",
@@ -56,9 +56,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.220"
+    "@leyyo/core": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223"
+    "@leyyo/core": "^2.0.0"
   }
 }

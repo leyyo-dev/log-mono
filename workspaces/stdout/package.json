@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-stdout",
-  "version": "4.1.25",
+  "version": "2.0.0",
   "description": "The stdout log writer of the Leyyo platform: buffered lines to stdout, for containers",
   "keywords": [
     "leyyo",
@@ -55,9 +55,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.226"
+    "@leyyo/core": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.226"
+    "@leyyo/core": "^2.0.0"
   }
 }
