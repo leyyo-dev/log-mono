@@ -251,7 +251,7 @@ export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
 
   /** The Elasticsearch type of a call attribute: numbers, booleans, else keywords. */
   private _fieldTypeOf(type: unknown): EcsFieldType {
-    if (type === 'integer' || type === 'number') {
+    if (type === 'leyyo.core.Integer' || type === 'number') {
       return 'long';
     }
     return type === 'boolean' ? 'boolean' : 'keyword';

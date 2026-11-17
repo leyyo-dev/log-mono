@@ -17,7 +17,7 @@ export const DEFAULT_STDOUT_FLUSH_TIMEOUT_MS = 5000;
  */
 @Config('leyyo.log.LogStdoutConfig', { prefix: 'LOG_STDOUT' })
 export class LogStdoutConfig {
-  @Field('integer') maxBacklogBytes = DEFAULT_STDOUT_MAX_BACKLOG_BYTES;
+  @Field('leyyo.core.Integer') maxBacklogBytes = DEFAULT_STDOUT_MAX_BACKLOG_BYTES;
   /** The longest wait of `flush()`, in milliseconds; `0` waits as long as the stream takes. */
-  @Field('integer') flushTimeoutMs = DEFAULT_STDOUT_FLUSH_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') flushTimeoutMs = DEFAULT_STDOUT_FLUSH_TIMEOUT_MS;
 }

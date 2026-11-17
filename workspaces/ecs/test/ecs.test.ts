@@ -15,7 +15,11 @@ import { EcsSchemaProvider } from '@leyyo/log-ecs';
 
 const ctx = defineAslRules<{ userId: string; tenantId: string; locale: string }>(
   'log-ecs.test.Ctx',
-  { userId: 'text', tenantId: 'text', locale: 'text' },
+  {
+    userId: 'leyyo.core.PlainText',
+    tenantId: 'leyyo.core.PlainText',
+    locale: 'leyyo.core.PlainText',
+  },
 );
 
 /** The first captured line; a test without one fails here. */
@@ -149,8 +153,8 @@ describe('[1.1] ECS schema', () => {
   test('[1.1.6] call attributes are written as ECS fields and typed in the template', () => {
     // Defining the fields registers their attributes.
     defineAslRules<{ route: string; attempt: number }>('log-ecs.test.Call', {
-      route: { type: 'text', attribute: 'http.route' },
-      attempt: { type: 'integer', attribute: 'test.attempt' },
+      route: { type: 'leyyo.core.PlainText', attribute: 'http.route' },
+      attempt: { type: 'leyyo.core.Integer', attribute: 'test.attempt' },
     });
     const ecs = EcsSchemaProvider.create().attach();
     const out = ecs.toObject({

@@ -8,8 +8,9 @@ import { Config, Field } from '@leyyo/core';
  */
 @Config('leyyo.log.LogStackConfig', { prefix: 'LOG_STACK' })
 export class LogStackConfig {
-  @Field('Record<text, text>') shortcuts: Record<string, string> = {};
-  @Field('List<text>') prefixes: string[] = [];
+  @Field('Record<leyyo.core.PlainText, leyyo.core.PlainText>') shortcuts: Record<string, string> =
+    {};
+  @Field('List<leyyo.core.PlainText>') prefixes: string[] = [];
   @Field('boolean') compact = true;
-  @Field('List<text> | undefined') stripDirs: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined') stripDirs: string[] | undefined;
 }
