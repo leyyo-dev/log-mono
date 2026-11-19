@@ -2,6 +2,8 @@ import { config, DeveloperError, lifecycleExtensions, logger } from '@leyyo/core
 import { LogStackConfig } from './config/log-stack.config.ts';
 import { StackShortener } from './stack-shortener.ts';
 
+const log = logger.named('leyyo.log.LogStack');
+
 /**
  * Shorter stacks in log lines: the project's paths as `~/`, `node_modules/` as `$/`, npm scopes as
  * `#letter`, and no Node internal frames. It fills `logger.useStackShaper` of leyyo/core.
@@ -62,7 +64,7 @@ class LogStackImpl implements LogStack {
       name: 'leyyo.log.LogStack',
       attach: () => {
         this._verify();
-        logger.named('leyyo.log.LogStack').info('log stack shortcuts', { legend: this.legend() });
+        log.info('log stack shortcuts', { legend: this.legend() });
         return () => undefined;
       },
     });
@@ -193,12 +195,12 @@ class LogStackImpl implements LogStack {
     );
     const wrongDirs = (this._settings()?.stripDirs ?? []).filter((dir) => !this._isStripDir(dir));
     if (wrongDirs.length > 0) {
-      logger.named('leyyo.log.LogStack').warn('LOG_STACK_STRIP_DIRS entries skipped', {
+      log.warn('LOG_STACK_STRIP_DIRS entries skipped', {
         entries: wrongDirs,
       });
     }
     if (wrong.length > 0) {
-      logger.named('leyyo.log.LogStack').warn('LOG_STACK_SHORTCUTS entries skipped', {
+      log.warn('LOG_STACK_SHORTCUTS entries skipped', {
         entries: wrong.map(([letter, scope]) => `${letter}=${scope}`),
       });
     }

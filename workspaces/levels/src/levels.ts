@@ -8,6 +8,8 @@ import {
 } from '@leyyo/core';
 import { LogLevelsConfig } from './config/log-levels.config.ts';
 
+const log = logger.named('leyyo.log.LogLevels');
+
 /** Where a level rule comes from; later ones win: default < env < code < OTA. */
 export type LevelSource = 'default' | 'env' | 'code' | 'ota';
 
@@ -114,6 +116,8 @@ const OTA_LIMIT: LayerLimit = { maxEntries: MAX_OTA_ENTRIES, maxKeyLength: MAX_O
  */
 export const AUDIT_LOGGER = 'leyyo.audit';
 
+const auditLog = logger.named(`${AUDIT_LOGGER}.LogLevels`).tagged('audit');
+
 class LogLevelsImpl implements LogLevels {
   private readonly _code = new Map<string, LogLevel>();
   private readonly _ota = new Map<string, LogLevel>();
@@ -164,7 +168,6 @@ class LogLevelsImpl implements LogLevels {
         }
       }
       this._changed();
-      const log = logger.named('leyyo.log.LogLevels');
       if (rejected.length > 0) {
         log.error('invalid PII keys skipped', { rejected });
       }
@@ -259,9 +262,7 @@ class LogLevelsImpl implements LogLevels {
     this._cache = { version: this._version, general, own, rules, auditRules, generalRule };
     if (invalid.length > 0) {
       // Logged once the cache is set: the log line asks for the levels again.
-      logger
-        .named('leyyo.log.LogLevels')
-        .warn('invalid LOG_LEVELS_RULES keys skipped', { rejected: invalid });
+      log.warn('invalid LOG_LEVELS_RULES keys skipped', { rejected: invalid });
     }
     return rules;
   }
@@ -366,7 +367,6 @@ class LogLevelsImpl implements LogLevels {
     rejected: readonly string[],
     change: OtaChange | undefined,
   ): void {
-    const log = logger.named('leyyo.log.LogLevels');
     if (rejected.length > 0) {
       log.error('invalid log level rules skipped', {
         source,
@@ -374,17 +374,14 @@ class LogLevelsImpl implements LogLevels {
       });
     }
     if (change !== undefined) {
-      logger
-        .named(`${AUDIT_LOGGER}.LogLevels`)
-        .tagged('audit')
-        .warn('log levels changed', {
-          source,
-          actor: change.actor,
-          reason: change.reason,
-          changes: Object.fromEntries(
-            Object.entries(patch).filter(([key]) => !rejected.includes(key)),
-          ),
-        });
+      auditLog.warn('log levels changed', {
+        source,
+        actor: change.actor,
+        reason: change.reason,
+        changes: Object.fromEntries(
+          Object.entries(patch).filter(([key]) => !rejected.includes(key)),
+        ),
+      });
     }
   }
 }
