@@ -117,6 +117,7 @@ export interface EcsComponentTemplate {
  * package and `CommonConfig`, the error group as `event.category`, JSON texts for what has no
  * fixed field. `EcsSchemaProvider.create().schema({ context: (read, to) => ... }).attach()`; the
  * `context` mapping says which context values become ECS fields, labels or extra values.
+ * @see Elastic Common Schema 8.11
  */
 export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
   /** The environment found for the config section it was read from. */
