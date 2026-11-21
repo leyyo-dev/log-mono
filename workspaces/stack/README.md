@@ -42,7 +42,7 @@ logStack.addShortcut('m', 'mercedes'); // @mercedes/ → #m/
 
 | Variable               | Default    |                                                                      |
 | ---------------------- | ---------- | -------------------------------------------------------------------- |
-| `LOG_STACK_SHORTCUTS`  | empty      | `m=mercedes;a=acme`: letters for npm scopes                          |
+| `LOG_STACK_SHORTCUTS`  | empty      | `m=mercedes;v=velo`: letters for npm scopes                          |
 | `LOG_STACK_PREFIXES`   | empty      | more project paths written as `~/` (the working directory always is) |
 | `LOG_STACK_COMPACT`    | `true`     | `node_modules/` as `$/`                                              |
 | `LOG_STACK_STRIP_DIRS` | `dist;src` | folders dropped at the start of paths; never `bin` (skipped, warned) |

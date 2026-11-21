@@ -13,7 +13,7 @@ const log = logger.named('leyyo.log.LogLevels');
 /** Where a level rule comes from; later ones win: default < env < code < OTA. */
 export type LevelSource = 'default' | 'env' | 'code' | 'ota';
 
-/** One level rule, e.g. `com.acme.orders.*` → `debug` from OTA. */
+/** One level rule, e.g. `velo.orders.*` → `debug` from OTA. */
 export interface LevelRule {
   /** `*`, a name, or a prefix ending with `.*`. */
   readonly key: string;

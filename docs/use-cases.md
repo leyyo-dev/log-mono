@@ -24,11 +24,11 @@ over-the-air layer through the logger area of `@leyyo/app-hub`, signed and opt-i
 ```ts
 logLevels.install(); // once at startup
 
-logLevels.setLevels({ 'com.acme.orders.*': 'debug' }); // in code
+logLevels.setLevels({ 'velo.orders.*': 'debug' }); // in code
 ```
 
 ```text
-LOG_LEVELS_RULES=com.acme.orders.*=debug;com.acme.orders.OrderService=trace
+LOG_LEVELS_RULES=velo.orders.*=debug;velo.orders.OrderService=trace
 ```
 
 **What it brings.**

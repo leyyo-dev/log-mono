@@ -53,8 +53,8 @@ the core; a `*` rule of any layer (`LOG_LEVELS_RULES=*=debug` too) replaces it. 
 
 | Where       | How                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------- |
-| Environment | `LOG_LEVELS_RULES=com.acme.orders.*=debug;com.acme.orders.OrderService=trace`                  |
-| Code        | `logLevels.setLevels({ 'com.acme.*': 'debug' })`, `logLevels.resetLevels('code')`              |
+| Environment | `LOG_LEVELS_RULES=velo.orders.*=debug;velo.orders.OrderService=trace`                          |
+| Code        | `logLevels.setLevels({ 'velo.*': 'debug' })`, `logLevels.resetLevels('code')`                  |
 | OTA         | `logLevels.ota.setLevels(patch, { actor, reason })`; the hub's logger area of `@leyyo/app-hub` |
 
 `logLevels.match(name)` tells the level and the rule it comes from; `logLevels.levels()` lists
