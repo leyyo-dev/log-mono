@@ -51,8 +51,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[1.1] pino writer', () => {
-  test('[1.1.1] writes the schema line as it is, without fields of pino', async () => {
+describe('pino writer', () => {
+  test('[log-t29] writes the schema line as it is, without fields of pino', async () => {
     const { stream, lines } = collector();
     logger.setFormat('json');
     PinoWriterProvider.create().pino({ destination: stream }).attach();
@@ -71,7 +71,7 @@ describe('[1.1] pino writer', () => {
     ]);
   });
 
-  test('[1.1.2] writes to a file through pino.destination', async () => {
+  test('[log-t30] writes to a file through pino.destination', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leyyo-pino-'));
     onTestFinished(() => {
       rmSync(dir, { recursive: true, force: true });
@@ -89,7 +89,7 @@ describe('[1.1] pino writer', () => {
     });
   });
 
-  test('[1.1.3] writes JSON only: text fails at start on a server', () => {
+  test('[log-t31] writes JSON only: text fails at start on a server', () => {
     const { stream } = collector();
     PinoWriterProvider.create().pino({ destination: stream }).attach();
     config.load({ sources: [testTool.source({ LOG_FORMAT: 'text' }, 'env')] });
@@ -101,11 +101,11 @@ describe('[1.1] pino writer', () => {
     );
   });
 
-  test('[1.1.4] pino comes from this package', () => {
+  test('[log-t32] pino comes from this package', () => {
     assert.equal(typeof pino, 'function');
     assert.equal(typeof pino.destination, 'function');
   });
-  test('[1.1.5] a failed stream does not crash the process; its lines go to the console', async () => {
+  test('[log-t33] a failed stream does not crash the process; its lines go to the console', async () => {
     const { stream, lines } = collector();
     const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -130,7 +130,7 @@ describe('[1.1] pino writer', () => {
     }
   });
 
-  test('[1.1.6] a stream that does not keep up gets a bounded amount; the rest is dropped and counted', () => {
+  test('[log-t34] a stream that does not keep up gets a bounded amount; the rest is dropped and counted', () => {
     const stream = stuck();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -150,7 +150,7 @@ describe('[1.1] pino writer', () => {
     }
   });
 
-  test('[1.1.7] writes again once the stream drained', async () => {
+  test('[log-t35] writes again once the stream drained', async () => {
     const chunks: string[] = [];
     const pending: (() => void)[] = [];
     const stream = new Writable({
@@ -181,7 +181,7 @@ describe('[1.1] pino writer', () => {
     }
   });
 
-  test('[1.1.8] pino.destination gets a buffer limit (16 MiB by default); what passes it is dropped and counted', async () => {
+  test('[log-t36] pino.destination gets a buffer limit (16 MiB by default); what passes it is dropped and counted', async () => {
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       logger.setFormat('json');
@@ -207,7 +207,7 @@ describe('[1.1] pino writer', () => {
     }
   });
 
-  test('[1.1.9] LOG_PINO_MAX_BUFFER_BYTES applies once the config is loaded; the option wins', () => {
+  test('[log-t37] LOG_PINO_MAX_BUFFER_BYTES applies once the config is loaded; the option wins', () => {
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       logger.setFormat('json');
@@ -228,7 +228,7 @@ describe('[1.1] pino writer', () => {
   });
 
   test(
-    '[1.1.10] a transport whose worker does not keep up keeps a bounded amount in memory',
+    '[log-t38] a transport whose worker does not keep up keeps a bounded amount in memory',
     { timeout: 20_000 },
     async () => {
       const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -260,7 +260,7 @@ describe('[1.1] pino writer', () => {
     },
   );
 
-  test('[1.1.11] a flush the stream never answers ends after flushTimeoutMs; LOG_PINO_FLUSH_TIMEOUT_MS by default', async () => {
+  test('[log-t39] a flush the stream never answers ends after flushTimeoutMs; LOG_PINO_FLUSH_TIMEOUT_MS by default', async () => {
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       const stream = Object.assign(collector().stream, { flush: () => undefined });
@@ -278,7 +278,7 @@ describe('[1.1] pino writer', () => {
     }
   });
 
-  test('[1.1.12] a stderr that throws while a flush timeout is reported neither throws nor hangs', async () => {
+  test('[log-t40] a stderr that throws while a flush timeout is reported neither throws nor hangs', async () => {
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => {
       throw new Error('EPIPE');
     });

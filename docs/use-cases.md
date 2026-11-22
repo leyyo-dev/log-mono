@@ -44,6 +44,8 @@ LOG_LEVELS_RULES=velo.orders.*=debug;velo.orders.OrderService=trace
 `leyyo.audit.LogLevels` before it applies: a `*: silent` sent over the air can hide neither itself
 nor the changes after it. The layer holds at most 1000 rules and 1000 PII keys.
 
+**log-u1**
+
 ## Shorter stacks in log lines (moved out of the core 2026-11-11)
 
 **Situation.** A stack trace of ten frames takes a screen: absolute paths into `node_modules`,
@@ -66,6 +68,8 @@ logStack.addShortcut('m', 'mercedes'); // @mercedes/ → #m/
 - The application's own frames stand out; stacks fit a screen.
 - The legend at start makes every short path readable again.
 - Without the package stacks are written as they are, so the core stays small.
+
+**log-u2**
 
 ## Elastic Common Schema with its index template
 
@@ -99,6 +103,8 @@ ecs.buildTemplate(); // attach as e.g. logs@custom
 - Kibana joins the logs of a call with its trace.
 - The error's group goes to `event.category` (security → authentication, connection → network).
 
+**log-u3**
+
 ## Writers that neither crash nor fill the memory
 
 **Situation.** A log agent blocks, a pipe's reader is slow (`node app | head`), a disk is full. The
@@ -131,6 +137,8 @@ PinoWriterProvider.create()
 - A transport whose worker hangs cannot hold the stop of the application or the end of a task.
 - Writers created again (tests, hot reload) add no listeners to `process.stdout`.
 
+**log-u4**
+
 ## pino's speed without pino's logger
 
 **Situation.** A team wants pino's fast destinations and its transports, but the lines must be
@@ -150,3 +158,5 @@ installed by this package and re-exported (`import { pino } from '@leyyo/log-pin
 **Why it is shaped this way.** pino's logger was tried first: with its own level field turned off
 it writes broken JSON (`{,"x":1}`). Writing finished lines keeps one model of a line, whatever the
 writer.
+
+**log-u5**

@@ -9,8 +9,8 @@ afterEach(() => {
   logger.$testReset();
 });
 
-describe('[1.1] stacks', () => {
-  test('[1.1.1] are shortened: project, node_modules, scopes, dist and src, internal frames', () => {
+describe('stacks', () => {
+  test('[log-t43] are shortened: project, node_modules, scopes, dist and src, internal frames', () => {
     logStack.install();
     const lines = logger.$testCapture();
     logStack.addPrefix('/srv/app');
@@ -45,7 +45,7 @@ describe('[1.1] stacks', () => {
     assert.ok(logStack.legend().includes(`${process.cwd()}/`));
   });
 
-  test('[1.1.2] compact and strip folders are set once', () => {
+  test('[log-t44] compact and strip folders are set once', () => {
     logStack.setCompact(false);
     assert.throws(
       () => logStack.setCompact(true),
@@ -62,7 +62,7 @@ describe('[1.1] stacks', () => {
     );
   });
 
-  test('[1.1.3] bin and names that are not one folder are never strip folders', () => {
+  test('[log-t45] bin and names that are not one folder are never strip folders', () => {
     assert.throws(
       () => logStack.setStripDirs(['dist', 'bin']),
       testMatch.error({
@@ -81,7 +81,7 @@ describe('[1.1] stacks', () => {
     logStack.setStripDirs(['lib']);
   });
 
-  test('[1.1.4] a long line with many parentheses is shortened in linear time', () => {
+  test('[log-t46] a long line with many parentheses is shortened in linear time', () => {
     const line = `    at ${'('.repeat(64_000)}x`;
     const startedAt = performance.now();
     assert.equal(logStack.shorten(line), line);

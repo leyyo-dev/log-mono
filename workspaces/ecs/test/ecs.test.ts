@@ -41,8 +41,8 @@ function loadDeployEnv(value: string): void {
   config.load({ sources: [testTool.source({ DEPLOY_ENV: value })] });
 }
 
-describe('[1.1] ECS schema', () => {
-  test('[1.1.1] writes ECS names, the service, the error and JSON texts for the rest', () => {
+describe('ECS schema', () => {
+  test('[log-t7] writes ECS names, the service, the error and JSON texts for the rest', () => {
     const ecs = EcsSchemaProvider.create().attach();
     const out = ecs.toObject({
       level: 'error',
@@ -91,7 +91,7 @@ describe('[1.1] ECS schema', () => {
     });
   });
 
-  test('[1.1.2] the context mapping puts values on ECS fields, labels or extra values', () => {
+  test('[log-t8] the context mapping puts values on ECS fields, labels or extra values', () => {
     const lines = logger.$testCapture();
     const ecs = EcsSchemaProvider.create()
       .schema({
@@ -114,7 +114,7 @@ describe('[1.1] ECS schema', () => {
     assert.equal((line['ctx'] as Record<string, unknown>)['custom'], '{"locale":"tr"}');
   });
 
-  test('[1.1.3] the index template maps every field; ctx is never mapped dynamically', () => {
+  test('[log-t9] the index template maps every field; ctx is never mapped dynamically', () => {
     const template = EcsSchemaProvider.create().attach().buildTemplate();
     const { properties } = template.template.mappings;
     testMatch.same(properties['@timestamp'], { type: 'date' });
@@ -124,7 +124,7 @@ describe('[1.1] ECS schema', () => {
     assert.equal(properties['labels']?.dynamic, true);
   });
 
-  test('[1.1.4] a writer writes JSON lines in ECS once the schema is defined', () => {
+  test('[log-t10] a writer writes JSON lines in ECS once the schema is defined', () => {
     const lines = logger.$testCapture();
     const ecs = EcsSchemaProvider.create().attach();
     assert.equal(provider.report()['log-schema'], 'ecs');
@@ -133,7 +133,7 @@ describe('[1.1] ECS schema', () => {
     testMatch.same(line['event'], { category: ['authentication'] });
   });
 
-  test('[1.1.5] the ids of the active span go to trace.id and span.id', () => {
+  test('[log-t11] the ids of the active span go to trace.id and span.id', () => {
     const ecs = EcsSchemaProvider.create().attach();
     const out = ecs.toObject({
       level: 'info',
@@ -150,7 +150,7 @@ describe('[1.1] ECS schema', () => {
     assert.ok('trace' in ecs.buildTemplate().template.mappings.properties);
   });
 
-  test('[1.1.6] call attributes are written as ECS fields and typed in the template', () => {
+  test('[log-t12] call attributes are written as ECS fields and typed in the template', () => {
     // Defining the fields registers their attributes.
     defineAslRules<{ route: string; attempt: number }>('log-ecs.test.Call', {
       route: { type: 'leyyo.core.PlainText', attribute: 'http.route' },
@@ -173,7 +173,7 @@ describe('[1.1] ECS schema', () => {
     testMatch.same(properties['test']?.properties?.['attempt'], { type: 'long' });
   });
 
-  test('[1.1.7] the line of a developer error and the errors of a MultipleError are written', () => {
+  test('[log-t13] the line of a developer error and the errors of a MultipleError are written', () => {
     const ecs = EcsSchemaProvider.create().attach();
     const out = ecs.toObject({
       level: 'error',
@@ -200,7 +200,7 @@ describe('[1.1] ECS schema', () => {
     testMatch.same(properties['ctx']?.properties?.['errorItems'], { type: 'text' });
   });
 
-  test('[1.1.8] every label is mapped as a keyword by a dynamic template', () => {
+  test('[log-t14] every label is mapped as a keyword by a dynamic template', () => {
     const { mappings } = EcsSchemaProvider.create().attach().buildTemplate().template;
     testMatch.same(mappings.dynamic_templates, [
       {
@@ -213,7 +213,7 @@ describe('[1.1] ECS schema', () => {
     ]);
   });
 
-  test('[1.1.9] the environment follows a config loaded again', () => {
+  test('[log-t15] the environment follows a config loaded again', () => {
     const ecs = EcsSchemaProvider.create().attach();
     const line = (): Record<string, unknown> =>
       ecs.toObject({ level: 'info', time: new Date(), message: 'x' });

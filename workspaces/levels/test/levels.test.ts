@@ -13,8 +13,8 @@ afterEach(() => {
   logger.$testReset();
 });
 
-describe('[1.1] levels', () => {
-  test('[1.1.1] env, then code, then OTA; key by key, longest match first, null removes', () => {
+describe('levels', () => {
+  test('[log-t20] env, then code, then OTA; key by key, longest match first, null removes', () => {
     const lines = logger.$testCapture();
     config.load({
       sources: [
@@ -60,7 +60,7 @@ describe('[1.1] levels', () => {
     assert.equal(logLevels.match('test.log.Quiet').source, 'env');
   });
 
-  test('[1.1.2] the logger follows the rules; the general rule of the environment is the core level', () => {
+  test('[log-t21] the logger follows the rules; the general rule of the environment is the core level', () => {
     config.load({ sources: [testTool.source({ LOG_LEVEL: 'warn' }, 'env')] });
     assert.equal(logLevels.levelOf('test.log.Any'), undefined);
     assert.equal(logger.levelOf('test.log.Any'), 'warn');
@@ -71,23 +71,27 @@ describe('[1.1] levels', () => {
     assert.equal(logger.named('test.log.Any').isEnabled('debug'), false);
   });
 
-  test('[1.1.3] OTA PII keys only add or remove their own', () => {
+  test('[log-t22] OTA PII keys only add or remove their own', () => {
     const lines = logger.$testCapture();
     config.load({ sources: [testTool.source({ LOG_PII_KEYS: 'iban' }, 'env')] });
-    logLevels.ota.setPiiKeys({ phone: true, iban: null, '': true }, { actor: 'ops' });
-    logger.info('keys', { iban: 'TR00', phone: '555', name: 'Ada' });
+    logLevels.ota.setPiiKeys({ plate: true, phone: true, iban: null, '': true }, { actor: 'ops' });
+    logger.info('keys', { iban: 'TR00', plate: '34 AB 123', phone: '555', name: 'Ada' });
     testMatch.same(lines.find((l) => l.message === 'keys')?.fields, {
       iban: '[Redacted]',
-      phone: '[Redacted]',
+      plate: '[Redacted]',
+      // `phone` is a key of the core, which masks its value itself.
+      phone: '***',
       name: 'Ada',
     });
-    assert.equal(new Map(logger.piiKeys().map((k) => [k.key, k.source])).get('phone'), 'rules');
+    const sources = new Map(logger.piiKeys().map((k) => [k.key, k.source]));
+    assert.equal(sources.get('plate'), 'rules');
+    assert.equal(sources.get('phone'), 'builtin');
     testMatch.same(lines.find((l) => l.message === 'invalid PII keys skipped')?.fields, {
       rejected: [''],
     });
   });
 
-  test('[1.1.4] a general rule of LOG_LEVELS_RULES applies, like the one of the code', () => {
+  test('[log-t23] a general rule of LOG_LEVELS_RULES applies, like the one of the code', () => {
     config.load({
       sources: [testTool.source({ LOG_LEVEL: 'warn', LOG_LEVELS_RULES: '*=debug' }, 'env')],
     });
@@ -100,7 +104,7 @@ describe('[1.1] levels', () => {
     assert.equal(logger.named('test.log.Any').isEnabled('debug'), true);
   });
 
-  test('[1.1.5] invalid keys of LOG_LEVELS_RULES are warned about once, with the key', () => {
+  test('[log-t24] invalid keys of LOG_LEVELS_RULES are warned about once, with the key', () => {
     const lines = logger.$testCapture();
     config.load({
       sources: [testTool.source({ LOG_LEVELS_RULES: 'bad*key=debug;test.log.*=debug' }, 'env')],
@@ -115,7 +119,7 @@ describe('[1.1] levels', () => {
     );
   });
 
-  test('[1.1.6] OTA never reaches the audit loggers; a change is written before it applies', () => {
+  test('[log-t25] OTA never reaches the audit loggers; a change is written before it applies', () => {
     const lines = logger.$testCapture();
     config.load({ sources: [testTool.source({ LOG_LEVEL: 'info' }, 'env')] });
     logLevels.ota.setLevels(
@@ -136,7 +140,7 @@ describe('[1.1] levels', () => {
     assert.equal(logger.named('leyyo.audit.hub').isEnabled('warn'), false);
   });
 
-  test('[1.1.7] OTA holds at most 1000 rules and PII keys of at most 256 characters', () => {
+  test('[log-t26] OTA holds at most 1000 rules and PII keys of at most 256 characters', () => {
     const full = Object.fromEntries(
       Array.from({ length: 1000 }, (_, index) => [
         `test.ota.Logger${String(index)}`,

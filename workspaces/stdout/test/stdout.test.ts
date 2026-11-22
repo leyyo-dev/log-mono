@@ -51,8 +51,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[1.1] stdout writer', () => {
-  test('[1.1.1] buffers lines and writes them together', async () => {
+describe('stdout writer', () => {
+  test('[log-t49] buffers lines and writes them together', async () => {
     const { stream, chunks } = collector();
     logger.setFormat('json');
     StdoutWriterProvider.create().stdout({ stream }).attach();
@@ -71,13 +71,13 @@ describe('[1.1] stdout writer', () => {
     ]);
   });
 
-  test('[1.1.2] is the writer of the logger once attached', () => {
+  test('[log-t50] is the writer of the logger once attached', () => {
     const { stream } = collector();
     const writer = StdoutWriterProvider.create().stdout({ stream }).attach();
     assert.equal(logger.writer, writer);
   });
 
-  test('[1.1.3] flush returns when the stream fails or closes instead of waiting for a drain', async () => {
+  test('[log-t51] flush returns when the stream fails or closes instead of waiting for a drain', async () => {
     const failing = stuck();
     StdoutWriterProvider.create().stdout({ stream: failing }).attach();
     logger.info('first');
@@ -93,7 +93,7 @@ describe('[1.1] stdout writer', () => {
     await assert.doesNotReject(closed);
   });
 
-  test('[1.1.4] flush gives up after a timeout when the stream never drains', async () => {
+  test('[log-t52] flush gives up after a timeout when the stream never drains', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       StdoutWriterProvider.create().stdout({ stream: stuck() }).attach();
@@ -106,7 +106,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.5] EPIPE does not crash the process and stops the writes, without a warning', async () => {
+  test('[log-t53] EPIPE does not crash the process and stops the writes, without a warning', async () => {
     const { stream, chunks } = collector();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -121,7 +121,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.6] another stream error is reported once on stderr', () => {
+  test('[log-t54] another stream error is reported once on stderr', () => {
     const { stream } = collector();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -135,7 +135,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.7] buffered lines of any stream are drained on exit; the listener goes once they are written', async () => {
+  test('[log-t55] buffered lines of any stream are drained on exit; the listener goes once they are written', async () => {
     const { stream, chunks } = collector();
     const before = process.listenerCount('exit');
     StdoutWriterProvider.create().stdout({ stream }).attach();
@@ -146,7 +146,7 @@ describe('[1.1] stdout writer', () => {
     await logger.flush();
     assert.ok(chunks.join('').includes('first'));
   });
-  test('[1.1.8] a stderr that fails too while the failure is reported does not crash the process', async () => {
+  test('[log-t56] a stderr that fails too while the failure is reported does not crash the process', async () => {
     const { stream } = collector();
     const before = process.stderr.listeners('error');
     const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => {
@@ -171,7 +171,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.9] a stream that never drains keeps a bounded backlog; the rest is dropped and counted', () => {
+  test('[log-t57] a stream that never drains keeps a bounded backlog; the rest is dropped and counted', () => {
     const stream = stuck();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -194,7 +194,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.10] the backlog is written in order once the stream drains', async () => {
+  test('[log-t58] the backlog is written in order once the stream drains', async () => {
     const { stream, chunks, release } = gated();
     logger.setFormat('json');
     const writer = StdoutWriterProvider.create().stdout({ stream, isBuffered: false }).attach();
@@ -222,7 +222,7 @@ describe('[1.1] stdout writer', () => {
     testMatch.same(writer.dropped, { lines: 0, bytes: 0 });
   });
 
-  test('[1.1.11] writers created again and again add one error listener to a stream', () => {
+  test('[log-t59] writers created again and again add one error listener to a stream', () => {
     const { stream } = collector();
     const before = stream.listenerCount('error');
     const stdoutBefore = process.stdout.listenerCount('error');
@@ -236,7 +236,7 @@ describe('[1.1] stdout writer', () => {
     assert.ok(process.stdout.listenerCount('error') <= stdoutBefore + 1);
   });
 
-  test('[1.1.12] drops are reported at most once a minute, with the count since the last report', async () => {
+  test('[log-t60] drops are reported at most once a minute, with the count since the last report', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -260,7 +260,7 @@ describe('[1.1] stdout writer', () => {
     }
   });
 
-  test('[1.1.13] LOG_STDOUT_MAX_BACKLOG_BYTES sets the backlog limit; the option wins', () => {
+  test('[log-t61] LOG_STDOUT_MAX_BACKLOG_BYTES sets the backlog limit; the option wins', () => {
     config.load({ sources: [testTool.source({ LOG_STDOUT_MAX_BACKLOG_BYTES: '10' }, 'env')] });
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -281,7 +281,7 @@ describe('[1.1] stdout writer', () => {
       warn.mockRestore();
     }
   });
-  test('[1.1.14] LOG_STDOUT_FLUSH_TIMEOUT_MS bounds a flush; the option wins; 0 waits for the stream', async () => {
+  test('[log-t62] LOG_STDOUT_FLUSH_TIMEOUT_MS bounds a flush; the option wins; 0 waits for the stream', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const settled = (promise: Promise<void>): { readonly isDone: boolean } => {
       const state = { isDone: false };
