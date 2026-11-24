@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-stack",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Shorter stacks in the log lines of the Leyyo platform: the project as ~/, node_modules as $/, npm scopes as #letters, no internal frames",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/log-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/log-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/log-mono/issues"
+    "url": "https://github.com/leyyo-dev/log-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/log-mono.git",
+    "url": "git+https://github.com/leyyo-dev/log-mono.git",
     "directory": "workspaces/stack"
   },
   "license": "ISC",
