@@ -180,7 +180,7 @@ describe('ECS schema', () => {
       time: new Date('2026-11-14T10:00:00.000Z'),
       message: 'several failed',
       error: {
-        name: 'MultipleError',
+        name: 'leyyo.core.MultipleError',
         message: '2 errors',
         where: 'src/orders.ts:12',
         items: [
