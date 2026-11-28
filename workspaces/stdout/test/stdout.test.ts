@@ -1,7 +1,7 @@
 import { Writable } from 'node:stream';
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, logger } from '@leyyo/core';
+import { backgroundWork, config, logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { StdoutWriterProvider } from '@leyyo/log-stdout';
 
@@ -318,6 +318,25 @@ describe('stdout writer', () => {
       await vi.waitFor(() => {
         assert.equal(unbounded.isDone, true);
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test('[log-t63] a flush the stream answers leaves no timer and no background work behind', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { stream, chunks, release } = gated();
+      const writer = StdoutWriterProvider.create()
+        .stdout({ stream, flushTimeoutMs: 1_000 })
+        .attach();
+      logger.info('a line longer than the high water mark of the stream');
+      const flushed = writer.flush();
+      assert.equal(vi.getTimerCount(), 1);
+      release();
+      await flushed;
+      assert.equal(vi.getTimerCount(), 0);
+      assert.equal(backgroundWork.pending, 0);
+      assert.ok(chunks.join('').includes('a line longer than the high water mark'));
     } finally {
       vi.useRealTimers();
     }

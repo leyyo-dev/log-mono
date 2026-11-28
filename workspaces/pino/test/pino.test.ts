@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, logger, provider } from '@leyyo/core';
+import { backgroundWork, config, logger, provider } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { LogPinoConfig, pino, PinoWriterProvider } from '@leyyo/log-pino';
 
@@ -292,6 +292,38 @@ describe('pino writer', () => {
       assert.ok(process.stderr.listenerCount('error') >= 1);
     } finally {
       write.mockRestore();
+    }
+  });
+
+  test('[log-t64] a flush ends without leaving its deadline timer or background work behind', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const answering = Object.assign(collector().stream, {
+        flush: (done: () => void) => {
+          done();
+        },
+      });
+      const writer = PinoWriterProvider.create()
+        .pino({ destination: answering, flushTimeoutMs: 1_000 })
+        .attach();
+      await writer.flush();
+      assert.equal(vi.getTimerCount(), 0);
+
+      logger.$testReset();
+      const silent = Object.assign(collector().stream, { flush: () => undefined });
+      const late = PinoWriterProvider.create()
+        .pino({ destination: silent, flushTimeoutMs: 50 })
+        .attach();
+      const flushed = late.flush();
+      assert.equal(vi.getTimerCount(), 1);
+      await vi.advanceTimersByTimeAsync(50);
+      await flushed;
+      assert.equal(vi.getTimerCount(), 0);
+      assert.equal(backgroundWork.pending, 0);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
     }
   });
 });
