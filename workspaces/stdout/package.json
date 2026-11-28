@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/log-stdout",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "The stdout log writer of the Leyyo platform: buffered lines to stdout, for containers",
   "keywords": [
     "leyyo",
     "log",
     "stdout",
     "provider",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

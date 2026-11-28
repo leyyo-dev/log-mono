@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/log-levels",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Log levels per logger name for the Leyyo platform: environment, code and over-the-air rules",
   "keywords": [
     "leyyo",
     "log",
     "levels",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
