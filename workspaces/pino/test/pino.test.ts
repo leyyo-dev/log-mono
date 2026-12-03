@@ -41,7 +41,7 @@ function stuck(): Writable {
 function logFile(): string {
   const dir = mkdtempSync(join(tmpdir(), 'leyyo-pino-'));
   onTestFinished(() => {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
   return join(dir, 'app.log');
 }
@@ -74,7 +74,7 @@ describe('pino writer', () => {
   test('[log-t30] writes to a file through pino.destination', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leyyo-pino-'));
     onTestFinished(() => {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     });
     const file = join(dir, 'app.log');
     logger.setFormat('json');
