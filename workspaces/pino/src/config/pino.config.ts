@@ -18,7 +18,9 @@ export const DEFAULT_PINO_FLUSH_TIMEOUT_MS = 10_000;
  */
 @Config('leyyo.log.LogPinoConfig', { prefix: 'LOG_PINO' })
 export class LogPinoConfig {
-  @Field('leyyo.core.Integer') maxBufferBytes = DEFAULT_PINO_MAX_BUFFER_BYTES;
+  @Field('leyyo.core.Integer')
+  maxBufferBytes = DEFAULT_PINO_MAX_BUFFER_BYTES;
   /** The longest wait of `flush()`, in milliseconds; `0` waits as long as the stream takes. */
-  @Field('leyyo.core.Integer') flushTimeoutMs = DEFAULT_PINO_FLUSH_TIMEOUT_MS;
+  @Field('leyyo.core.Integer')
+  flushTimeoutMs = DEFAULT_PINO_FLUSH_TIMEOUT_MS;
 }

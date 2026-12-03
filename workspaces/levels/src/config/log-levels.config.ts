@@ -7,5 +7,6 @@ import { Config, Field, type LogLevel } from '@leyyo/core';
  */
 @Config('leyyo.log.LogLevelsConfig', { prefix: 'LOG_LEVELS' })
 export class LogLevelsConfig {
-  @Field('Record<leyyo.core.PlainText, leyyo.core.LogLevel>') rules: Record<string, LogLevel> = {};
+  @Field('Record<leyyo.core.PlainText, leyyo.core.LogLevel>')
+  rules: Record<string, LogLevel> = {};
 }

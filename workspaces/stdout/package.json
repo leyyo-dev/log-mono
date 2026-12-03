@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-stdout",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The stdout log writer of the Leyyo platform: buffered lines to stdout, for containers",
   "keywords": [
     "leyyo",
