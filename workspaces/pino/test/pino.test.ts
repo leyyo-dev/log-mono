@@ -326,4 +326,29 @@ describe('pino writer', () => {
       vi.useRealTimers();
     }
   });
+
+  test('[log-t65] drops are reported at once, then at most once a minute with the count since the last report', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      logger.setFormat('json');
+      const writer = PinoWriterProvider.create()
+        .pino({ destination: stuck(), maxBufferBytes: 10 })
+        .attach();
+      logger.info('first');
+      logger.info('dropped 1');
+      assert.equal(warn.mock.calls.length, 1);
+      logger.info('dropped 2');
+      logger.info('dropped 3');
+      await vi.advanceTimersByTimeAsync(30_000);
+      assert.equal(warn.mock.calls.length, 1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      assert.equal(warn.mock.calls.length, 2);
+      assert.ok(String(warn.mock.calls[1]?.[0]).includes('2 lines'));
+      assert.equal(writer.dropped.lines, 3);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
