@@ -43,13 +43,18 @@ import { EcsSchemaProvider } from '@leyyo/log-ecs';
 const ecs = EcsSchemaProvider.create()
   .schema({
     context: (read, to) => {
-      to.field('user.id', read(ctx.tokens.userId));
+      to.field('user.id', read(ctx.tokens.userId, { isClear: true }));
       to.label('tenant', read(ctx.tokens.tenantId));
     },
   })
   .attach();
 logger.setFormat('json');
 ```
+
+`read` masks a value its call marks as personal data (`[Redacted]`). `{ isClear: true }` reads it
+clear for this mapping, so `user.id` stays filterable in Kibana; the same value elsewhere on the line
+stays masked (common-t1798). Ask for it only for a value fit for every reader of the logs: an opaque
+id, never an email or a name.
 
 `ecs.buildTemplate()` gives the Elasticsearch component template of the fields; attach it to the log index or data stream (e.g. as `logs@custom`). Its dynamic template maps every label as a keyword. A developer error's line goes to `ctx.errorWhere`, the errors of a `MultipleError` to `ctx.errorItems` (a JSON text).
 
