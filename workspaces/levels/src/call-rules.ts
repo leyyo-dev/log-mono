@@ -1,7 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import {
   $leyyoAslFields,
   asl,
+  aslInboundFilter,
+  defineAslRules,
   LogLevelItems,
   token,
   type AslField,
@@ -23,6 +25,12 @@ export interface CallLevelRule {
   readonly level: LogLevel;
   /** How long the rule holds, at most `MAX_CALL_RULE_TTL_MS`. */
   readonly ttlMs: number;
+  /**
+   * The part of the matching calls the rule holds for, from 0 to 1 (`0.1`: one call in ten); all
+   * of them when left out. Decided once per call where it enters and carried on in `baggage`
+   * (`leyyo.log.Call.levelRoll`), so a call has the same level in every service on its way.
+   */
+  readonly sample?: number;
 }
 
 /** A call rule in effect, as `logLevels.callLevels()` lists it. */
@@ -33,10 +41,33 @@ export interface CallLevelInfo {
   readonly source: CallRuleSource;
   /** When the rule ends (milliseconds since the epoch); none for a rule of the environment. */
   readonly expiresAt?: number;
+  /** The part of the matching calls it holds for; missing when it holds for all of them. */
+  readonly sample?: number;
 }
 
 /** The longest time a call rule of the code or OTA holds: one day. */
 export const MAX_CALL_RULE_TTL_MS = 86_400_000;
+
+/** The rolls of a call: `0000` to `9999`; a rule with `sample` holds below `sample * ROLLS`. */
+const ROLLS = 10_000;
+const ROLL_TEXT = /^\d{4}$/;
+
+/**
+ * The roll of a call for the sampled rules, made where the call enters and carried in `baggage`,
+ * so every service on the way takes the same decision. Four digits as text: its `maxLength` bounds
+ * its entry in the header (common-1790), and a value that is no roll is dropped when it comes in.
+ */
+const ROLL_RULE = {
+  type: 'leyyo.core.PlainText',
+  propagate: true,
+  maxLength: 4,
+} as const;
+const callSample = defineAslRules<{ levelRoll: string }>('leyyo.log.Call', {
+  levelRoll: ROLL_RULE,
+});
+aslInboundFilter(callSample.tokens.levelRoll, (v) =>
+  typeof v === 'string' && ROLL_TEXT.test(v) ? v : undefined,
+);
 
 /** A condition ready to match: the field, the path inside its value and the accepted values. */
 interface Condition {
@@ -54,6 +85,8 @@ interface CompiledRule {
   readonly level: LogLevel;
   readonly source: CallRuleSource;
   readonly expiresAt: number | undefined;
+  /** The rolls below which the rule holds (`sample * ROLLS`); `undefined`: every call. */
+  readonly below: number | undefined;
 }
 
 /** What one call matched, kept in its context: computed again only when it was incomplete. */
@@ -152,8 +185,8 @@ export class CallRules {
 
   /**
    * Reads `LOG_LEVELS_CALL`: rules split by `;`, each `field:value[|value][,field:value]=level`
-   * (`tenant.id:42=debug;user.id:7|8,tenant.id:42=trace`). A part that can't be read is returned
-   * in `invalid`.
+   * with an optional `@sample` (`tenant.id:42=debug;user.id:7|8,tenant.id:42=trace@0.1`). A part
+   * that can't be read is returned in `invalid`.
    */
   parse(text: string): { readonly rules: CallLevelRule[]; readonly invalid: string[] } {
     const rules: CallLevelRule[] = [];
@@ -181,8 +214,14 @@ export class CallRules {
         when[key] = values;
       }
       if (isValid) {
-        // The level is checked with the rule; the environment's rules have no end.
-        rules.push({ when, level: item.slice(at + 1).trim() as LogLevel, ttlMs: 0 });
+        // The level and the sample are checked with the rule; the environment's rules have no end.
+        const [level = '', sample] = item.slice(at + 1).split('@');
+        rules.push({
+          when,
+          level: level.trim() as LogLevel,
+          ttlMs: 0,
+          ...(sample === undefined ? {} : { sample: sample.trim() === '' ? NaN : Number(sample) }),
+        });
       } else {
         invalid.push(item);
       }
@@ -196,6 +235,7 @@ export class CallRules {
       level: r.level,
       source: r.source,
       ...(r.expiresAt === undefined ? {} : { expiresAt: r.expiresAt }),
+      ...(r.below === undefined ? {} : { sample: r.below / ROLLS }),
     };
   }
 
@@ -214,6 +254,7 @@ export class CallRules {
     }
     let level: LogLevel | undefined;
     let isComplete = true;
+    let roll: number | undefined;
     for (const rule of this._rules) {
       let isMatch = true;
       for (const condition of rule.conditions) {
@@ -228,6 +269,10 @@ export class CallRules {
           isMatch = false;
           break;
         }
+      }
+      if (isMatch && rule.below !== undefined) {
+        roll ??= this._roll();
+        isMatch = roll < rule.below;
       }
       if (isMatch && (level === undefined || VERBOSITY[rule.level] > VERBOSITY[level])) {
         level = rule.level;
@@ -246,6 +291,24 @@ export class CallRules {
   /** The hash a `pii` value is kept as: a rule and its audit line hold no personal data. */
   private _hash(value: string): string {
     return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+  }
+
+  /**
+   * The roll of the running call: the one it came with (a service before it rolled), else a new
+   * one, kept in its context so the calls it makes carry it on.
+   */
+  private _roll(): number {
+    const given = callSample.levelRoll;
+    if (given !== undefined && ROLL_TEXT.test(given)) {
+      return Number(given);
+    }
+    const roll = randomInt(ROLLS);
+    try {
+      callSample.set('levelRoll', String(roll).padStart(4, '0'));
+    } catch {
+      // A context that takes no value (a frozen or foreign kind): the roll holds for this service.
+    }
+    return roll;
   }
 
   /** Drops the expired rules; whether any was dropped. */
@@ -299,6 +362,13 @@ export class CallRules {
       }
       expiresAt = now + raw.ttlMs;
     }
+    const sample = raw.sample;
+    if (
+      sample !== undefined &&
+      (typeof sample !== 'number' || !Number.isFinite(sample) || sample < 0 || sample > 1)
+    ) {
+      return 'sample is a number from 0 to 1';
+    }
     const when = raw.when;
     if (typeof when !== 'object' || when === null || Object.keys(when).length === 0) {
       return 'when names at least one field of the context';
@@ -315,6 +385,9 @@ export class CallRules {
       if (list.length === 0 || list.some((v) => typeof v !== 'string' || v === '')) {
         return `the values of ${key} are texts`;
       }
+      if (fields.some((f) => f.rule.secret === true)) {
+        return `${name} is a secret and cannot be a condition`;
+      }
       const isPii = fields.some((f) => f.rule.pii === true);
       conditions.push({
         key,
@@ -324,6 +397,13 @@ export class CallRules {
         isPii,
       });
     }
-    return { conditions, level: raw.level as LogLevel, source, expiresAt };
+    return {
+      conditions,
+      level: raw.level as LogLevel,
+      source,
+      expiresAt,
+      // A sample of 1 holds for every call and needs no roll.
+      below: sample === undefined || sample === 1 ? undefined : Math.round(sample * ROLLS),
+    };
   }
 }

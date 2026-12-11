@@ -90,7 +90,7 @@ logLevels.ota.setCallLevels(
 
 - `when` names fields of the `defineAslRules` sets: a field by its name, a field of a DTO in it by
   a dotted path (`user.id`); every condition must hold, a list of values means one of them.
-- In the environment: `LOG_LEVELS_CALL=tenant:42|44=debug;user.id:7,tenant:42=trace`. These rules
+- In the environment: `LOG_LEVELS_CALL=tenant:42|44=debug;user.id:7,tenant:42=trace@0.5`. These rules
   have no end; those of the code and OTA need `ttlMs`, at most one day (`MAX_CALL_RULE_TTL_MS`),
   and are dropped when it ends.
 - A call is matched once, the first time one of its lines asks, and keeps the result in its
@@ -102,5 +102,17 @@ logLevels.ota.setCallLevels(
 - A `pii` field's values are kept as their hash (`sha256:...`), so the rules and the audit line of
   a change hold no personal data. OTA writes the change through `leyyo.audit.LogLevels` before it
   applies, and its call rules count in its limit of 1000 rules with the name rules.
+- `sample` (0 to 1) holds a rule for part of the matching calls: `{ when: { tenant: '42' }, level:
+'debug', ttlMs: 600_000, sample: 0.1 }` is one call of tenant 42 in ten (`=debug@0.1` in
+  `LOG_LEVELS_CALL`). The call is rolled once (`0000` to `9999`), at the first line a sampled rule
+  matches, where it enters; the roll goes on in `baggage` (`leyyo.log.Call.levelRoll`, four
+  characters, `maxLength: 4`), so the services after it take the same decision and a call has one
+  level all the way. A service that gets no roll, or one that is no roll, rolls itself.
+- A `secret` field of `defineAslRules` is never a condition: such a rule is left out.
+- A rule on a `propagate` field holds in every service the call passes; on another field only in
+  the service that sets it, where the call enters. `leyyo doctor` warns about such a rule in
+  `LOG_LEVELS_CALL` of `.env` or in `setCallLevels` of the code.
+- The logger area of `@leyyo/app-hub` feeds `logLevels.ota.setCallLevels` from the `callLevels` of
+  the hub, as it feeds the name rules.
 - `logLevels.callLevels()` lists the rules in effect; `resetLevels(layer)` drops the call rules of
   that layer too.

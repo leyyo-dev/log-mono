@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { asl, config, defineAslRules, logger } from '@leyyo/core';
+import { asl, config, defineAslRules, logger, propagation } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { logLevels, MAX_CALL_RULE_TTL_MS } from '@leyyo/log-levels';
 
@@ -8,11 +8,15 @@ class TestUser {
   id = '';
 }
 
-const ctx = defineAslRules<{ tenant: string; user: TestUser; email: string }>('test.log.CallCtx', {
-  tenant: 'leyyo.core.PlainText',
-  user: { type: TestUser },
-  email: { type: 'leyyo.core.PlainText', pii: true },
-});
+const ctx = defineAslRules<{ tenant: string; user: TestUser; email: string; apiKey: string }>(
+  'test.log.CallCtx',
+  {
+    tenant: 'leyyo.core.PlainText',
+    user: { type: TestUser },
+    email: { type: 'leyyo.core.PlainText', pii: true },
+    apiKey: { type: 'leyyo.core.PlainText', secret: true },
+  },
+);
 
 beforeEach(() => {
   logLevels.install();
@@ -153,5 +157,74 @@ describe('levels per call', () => {
       logLevels.callLevels().map((r) => r.source),
       ['ota'],
     );
+  });
+
+  test('[log-t74] sample holds a rule for part of the calls, rolled where the call enters and carried in baggage', () => {
+    const lines = logger.$testCapture();
+    const rejected = logLevels.setCallLevels([
+      { when: { tenant: '42' }, level: 'debug', ttlMs: 60_000, sample: 0.5 },
+      { when: { tenant: '42' }, level: 'trace', ttlMs: 60_000, sample: 0 },
+      { when: { tenant: '42' }, level: 'debug', ttlMs: 60_000, sample: 1.5 },
+      { when: { tenant: '42' }, level: 'debug', ttlMs: 60_000, sample: '0.5' as unknown as number },
+    ]);
+    testMatch.same(
+      rejected.map((r) => `${String(r.index)} ${r.reason}`),
+      ['2 sample is a number from 0 to 1', '3 sample is a number from 0 to 1'],
+    );
+    testMatch.like(logLevels.callLevels(), [{ sample: 0.5 }, { sample: 0 }]);
+    const log = logger.named('test.log.Sample');
+    /** A call that came with the given baggage; returns the baggage it sends on. */
+    const call = (baggage: string | undefined, message: string): string | undefined => {
+      let sent: string | undefined;
+      asl.run('http', () => {
+        if (baggage !== undefined) {
+          propagation.fromHeaders({ baggage });
+        }
+        ctx.set('tenant', '42');
+        log.debug(message);
+        log.trace(`${message} trace`);
+        const headers: Record<string, string> = {};
+        propagation.toHeaders(headers);
+        sent = headers['baggage'];
+      });
+      return sent;
+    };
+    const key = 'leyyo.log.Call.levelRoll';
+    assert.equal(call(`${key}=%220042%22`, 'roll 42'), `${key}=%220042%22`);
+    assert.equal(call(`${key}=%229000%22`, 'roll 9000'), `${key}=%229000%22`);
+    // No roll, or one that is no roll: this service is where the call enters, it rolls.
+    for (const baggage of [undefined, `${key}=%22abc%22`]) {
+      const sent = call(baggage, 'rolled here') ?? '';
+      const roll = Number(/%22(\d{4})%22/.exec(sent)?.[1]);
+      assert.ok(Number.isInteger(roll) && roll >= 0 && roll < 10_000, sent);
+    }
+    const seen = lines.filter((l) => l.logger === 'test.log.Sample').map((l) => l.message);
+    assert.ok(seen.includes('roll 42'));
+    assert.ok(!seen.includes('roll 9000'));
+    assert.ok(!seen.some((m) => m.endsWith('trace')));
+  });
+
+  test('[log-t75] LOG_LEVELS_CALL takes a sample after the level', () => {
+    config.load({
+      sources: [
+        testTool.source(
+          { LOG_LEVEL: 'info', LOG_LEVELS_CALL: 'tenant:42=debug@0.25;tenant:43=debug@x' },
+          'env',
+        ),
+      ],
+    });
+    testMatch.same(logLevels.callLevels(), [
+      { when: { tenant: ['42'] }, level: 'debug', source: 'env', sample: 0.25 },
+    ]);
+  });
+
+  test('[log-t76] a secret field cannot be the condition of a call rule', () => {
+    const rejected = logLevels.setCallLevels([
+      { when: { apiKey: 'k-1' }, level: 'debug', ttlMs: 60_000 },
+    ]);
+    testMatch.same(rejected, [
+      { index: 0, reason: 'apiKey is a secret and cannot be a condition' },
+    ]);
+    assert.equal(logLevels.callLevels().length, 0);
   });
 });
