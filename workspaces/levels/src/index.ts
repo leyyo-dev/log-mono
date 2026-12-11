@@ -15,6 +15,13 @@ export {
   type OtaChange,
   type PiiKeyPatch,
 } from './levels.ts';
+export {
+  MAX_CALL_RULE_TTL_MS,
+  type CallLevelInfo,
+  type CallLevelRule,
+  type CallRuleSource,
+  type RejectedCallRule,
+} from './call-rules.ts';
 
 // Back to the start in a test: testResets.$testRun().
 testResets.register('leyyo.log.levels', () => {

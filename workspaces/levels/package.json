@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-levels",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "Log levels per logger name for the Leyyo platform: environment, code and over-the-air rules",
   "keywords": [
     "leyyo",
@@ -33,7 +33,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -55,9 +56,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.140"
+    "@leyyo/core": "^2.0.182"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.140"
+    "@leyyo/core": "^2.0.182"
   }
 }

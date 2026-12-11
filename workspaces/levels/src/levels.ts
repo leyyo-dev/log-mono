@@ -7,6 +7,13 @@ import {
   type LogRules,
 } from '@leyyo/core';
 import { LogLevelsConfig } from './config/log-levels.config.ts';
+import {
+  CallRules,
+  type CallLevelInfo,
+  type CallLevelRule,
+  type CallRuleSource,
+  type RejectedCallRule,
+} from './call-rules.ts';
 
 const log = logger.named('leyyo.log.LogLevels');
 
@@ -59,6 +66,13 @@ export interface LogLevelsOta {
    * @see GDPR
    */
   setPiiKeys(patch: PiiKeyPatch, change: OtaChange): readonly string[];
+  /**
+   * Replaces the call rules of OTA (log-69): a level for the calls whose context matches, in every
+   * logger but the audit loggers, only ever more verbose. Each rule needs `ttlMs`; together with
+   * the name rules OTA holds at most 1000. Written through `leyyo.audit.LogLevels` before it
+   * applies, the values of a `pii` field as their hash. Returns the rules left out, with why.
+   */
+  setCallLevels(rules: readonly CallLevelRule[], change: OtaChange): readonly RejectedCallRule[];
 }
 
 /**
@@ -79,7 +93,14 @@ export interface LogLevels extends LogRules {
    * levels are skipped and logged. Returns the rejected keys.
    */
   setLevels(patch: LevelPatch): readonly string[];
-  /** Removes every rule of a layer; the layers below apply again. */
+  /**
+   * Replaces the call rules of the code (log-69); OTA's and the environment's (`LOG_LEVELS_CALL`)
+   * stay. Returns the rules left out, with why.
+   */
+  setCallLevels(rules: readonly CallLevelRule[]): readonly RejectedCallRule[];
+  /** The call rules in effect, of every layer; the most verbose one a call matches wins. */
+  callLevels(): readonly CallLevelInfo[];
+  /** Removes every rule of a layer, its call rules too; the layers below apply again. */
   resetLevels(layer: 'code' | 'ota'): this;
   /** The rules in effect, one per key, with the layer each comes from. */
   levels(): readonly LevelRule[];
@@ -122,6 +143,9 @@ class LogLevelsImpl implements LogLevels {
   private readonly _code = new Map<string, LogLevel>();
   private readonly _ota = new Map<string, LogLevel>();
   private readonly _otaPiiKeys = new Set<string>();
+  private readonly _calls = new CallRules();
+  /** The `LOG_LEVELS_CALL` the environment rules were read from. */
+  private _envCall: string | undefined;
   private _version = 0;
   private _cache:
     | {
@@ -142,9 +166,38 @@ class LogLevelsImpl implements LogLevels {
     setLevels: (patch, change) => {
       // Written before it applies, through an audit logger OTA never reaches: a change that
       // silences everything is still seen, and so is every change after it.
-      const rejected = this._rejectedOf(patch, this._ota, OTA_LIMIT);
+      // The call rules of OTA count in the same limit.
+      const limit = { ...OTA_LIMIT, maxEntries: MAX_OTA_ENTRIES - this._calls.sizeOf('ota') };
+      const rejected = this._rejectedOf(patch, this._ota, limit);
       this._logChange('ota', patch, rejected, change);
-      this._patch(this._ota, patch, OTA_LIMIT);
+      this._patch(this._ota, patch, limit);
+      return rejected;
+    },
+    setCallLevels: (rules, change) => {
+      const { prepared, rejected } = this._calls.prepare('ota', rules, Date.now());
+      const room = MAX_OTA_ENTRIES - this._ota.size;
+      const described = this._calls.describe(prepared);
+      if (described.length > room) {
+        // Over the limit: nothing applies, every rule is left out.
+        const all = rules.map((_rule, index) => ({
+          index,
+          reason: `OTA holds at most ${String(MAX_OTA_ENTRIES)} rules`,
+        }));
+        log.error('invalid log call levels skipped', { source: 'ota', rejected: all });
+        return all;
+      }
+      if (rejected.length > 0) {
+        log.error('invalid log call levels skipped', { source: 'ota', rejected });
+      }
+      // Written before it applies, like the name rules.
+      auditLog.warn('log call levels changed', {
+        source: 'ota',
+        actor: change.actor,
+        reason: change.reason,
+        rules: described,
+      });
+      this._calls.apply(prepared);
+      this._changed();
       return rejected;
     },
     setPiiKeys: (patch, change) => {
@@ -197,6 +250,30 @@ class LogLevelsImpl implements LogLevels {
     return [...this._otaPiiKeys];
   }
 
+  hasCallRules(): boolean {
+    this._rules();
+    return this._calls.hasRules();
+  }
+
+  callLevelOf(name: string): LogLevel | undefined {
+    return this._isAudit(name) ? undefined : this._calls.levelOfCall();
+  }
+
+  setCallLevels(rules: readonly CallLevelRule[]): readonly RejectedCallRule[] {
+    const { prepared, rejected } = this._calls.prepare('code', rules, Date.now());
+    if (rejected.length > 0) {
+      log.error('invalid log call levels skipped', { source: 'code', rejected });
+    }
+    this._calls.apply(prepared);
+    this._changed();
+    return rejected;
+  }
+
+  callLevels(): readonly CallLevelInfo[] {
+    this._rules();
+    return this._calls.list();
+  }
+
   setLevels(patch: LevelPatch): readonly string[] {
     const rejected = this._patch(this._code, patch);
     if (rejected.length > 0) {
@@ -207,6 +284,7 @@ class LogLevelsImpl implements LogLevels {
 
   resetLevels(layer: 'code' | 'ota'): this {
     (layer === 'code' ? this._code : this._ota).clear();
+    this._calls.clear(layer);
     this._changed();
     return this;
   }
@@ -225,6 +303,8 @@ class LogLevelsImpl implements LogLevels {
     this._ota.clear();
     this._otaPiiKeys.clear();
     this._warnedKeys.clear();
+    this._calls.clear();
+    this._envCall = undefined;
     this._changed();
   }
 
@@ -259,6 +339,7 @@ class LogLevelsImpl implements LogLevels {
     for (const [key, level] of this._ota) {
       rules.set(key, { key, level, source: 'ota' });
     }
+    this._readEnvCalls(own?.call ?? '');
     this._cache = { version: this._version, general, own, rules, auditRules, generalRule };
     if (invalid.length > 0) {
       // Logged once the cache is set: the log line asks for the levels again.
@@ -267,10 +348,29 @@ class LogLevelsImpl implements LogLevels {
     return rules;
   }
 
+  /** Takes the call rules of `LOG_LEVELS_CALL` when it changed; a wrong rule is warned once. */
+  private _readEnvCalls(text: string): void {
+    if (text === this._envCall) {
+      return;
+    }
+    this._envCall = text;
+    const { rules, invalid } = this._calls.parse(text);
+    const { prepared, rejected } = this._calls.prepare('env' satisfies CallRuleSource, rules, 0);
+    this._calls.apply(prepared);
+    if (invalid.length > 0 || rejected.length > 0) {
+      log.warn('invalid LOG_LEVELS_CALL rules skipped', { invalid, rejected });
+    }
+  }
+
+  /** Whether a logger writes audit lines, which no OTA or call rule reaches. */
+  private _isAudit(name: string): boolean {
+    return name === AUDIT_LOGGER || name.startsWith(`${AUDIT_LOGGER}.`);
+  }
+
   /** The longest rule that matches a name: the name itself, a `prefix.*`, then `*`. */
   private _matchRule(name: string): LevelRule {
     const all = this._rules();
-    const isAudit = name === AUDIT_LOGGER || name.startsWith(`${AUDIT_LOGGER}.`);
+    const isAudit = this._isAudit(name);
     const rules = isAudit ? (this._cache?.auditRules ?? all) : all;
     let best: LevelRule = rules.get('*') ?? { key: '*', level: 'info', source: 'default' };
     let bestLength = -1;

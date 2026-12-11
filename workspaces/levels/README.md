@@ -74,3 +74,33 @@ air can hide neither itself nor the changes after it (decided 2026-11-15, sectio
 | Variable           | Default |                          |
 | ------------------ | ------- | ------------------------ |
 | `LOG_LEVELS_RULES` | empty   | levels by name or prefix |
+
+## Levels per call
+
+A call whose context matches gets a more verbose level in every logger, with no logger name in
+the rule: "debug for the calls of tenant 42" (log-69).
+
+```ts
+logLevels.setCallLevels([{ when: { tenant: '42' }, level: 'debug', ttlMs: 3_600_000 }]);
+logLevels.ota.setCallLevels(
+  [{ when: { 'user.id': ['7', '8'], tenant: '42' }, level: 'trace', ttlMs: 600_000 }],
+  { actor: 'ops', reason: 'ticket 9' },
+);
+```
+
+- `when` names fields of the `defineAslRules` sets: a field by its name, a field of a DTO in it by
+  a dotted path (`user.id`); every condition must hold, a list of values means one of them.
+- In the environment: `LOG_LEVELS_CALL=tenant:42|44=debug;user.id:7,tenant:42=trace`. These rules
+  have no end; those of the code and OTA need `ttlMs`, at most one day (`MAX_CALL_RULE_TTL_MS`),
+  and are dropped when it ends.
+- A call is matched once, the first time one of its lines asks, and keeps the result in its
+  context; a call matched before a field it needs was set is matched again once the field is set.
+  Several matching rules: the most verbose. A rule only ever makes a logger more verbose (never
+  `silent`), and the audit loggers (`leyyo.audit` and below) are left out.
+- Without call rules a line takes no extra step: only a level that is off asks the call, and only
+  while call rules exist.
+- A `pii` field's values are kept as their hash (`sha256:...`), so the rules and the audit line of
+  a change hold no personal data. OTA writes the change through `leyyo.audit.LogLevels` before it
+  applies, and its call rules count in its limit of 1000 rules with the name rules.
+- `logLevels.callLevels()` lists the rules in effect; `resetLevels(layer)` drops the call rules of
+  that layer too.
