@@ -1,0 +1,5 @@
+{
+  "leyyo.log.LogPinoConfig": "2.0.0",
+  "leyyo.log.LogPinoConfig.flushTimeoutMs": "2.0.0",
+  "leyyo.log.LogPinoConfig.maxBufferBytes": "2.0.0"
+}

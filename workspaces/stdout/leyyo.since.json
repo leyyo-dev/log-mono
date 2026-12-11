@@ -1,0 +1,5 @@
+{
+  "leyyo.log.LogStdoutConfig": "2.0.0",
+  "leyyo.log.LogStdoutConfig.flushTimeoutMs": "2.0.0",
+  "leyyo.log.LogStdoutConfig.maxBacklogBytes": "2.0.0"
+}
