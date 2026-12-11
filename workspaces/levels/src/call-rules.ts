@@ -5,6 +5,7 @@ import {
   aslInboundFilter,
   defineAslRules,
   LogLevelItems,
+  propagation,
   token,
   type AslField,
   type LogLevel,
@@ -129,6 +130,14 @@ export interface RejectedCallRule {
 export class CallRules {
   private _rules: CompiledRule[] = [];
   private _version = 0;
+
+  constructor() {
+    // The roll is made where the call enters, also when this service logs nothing before its first
+    // outgoing call: the next services then take the same decision (log-77).
+    propagation.onOutbound(() => {
+      this._rollOutbound();
+    });
+  }
 
   /** Whether any rule is in effect; expired rules are dropped first. */
   hasRules(): boolean {
@@ -291,6 +300,17 @@ export class CallRules {
   /** The hash a `pii` value is kept as: a rule and its audit line hold no personal data. */
   private _hash(value: string): string {
     return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+  }
+
+  /** Makes the roll of the running call before it leaves, when a sampled rule is loaded. */
+  private _rollOutbound(): void {
+    if (
+      asl.isActive &&
+      callSample.levelRoll === undefined &&
+      this._rules.some((r) => r.below !== undefined)
+    ) {
+      this._roll();
+    }
   }
 
   /**

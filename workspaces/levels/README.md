@@ -107,7 +107,9 @@ logLevels.ota.setCallLevels(
   `LOG_LEVELS_CALL`). The call is rolled once (`0000` to `9999`), at the first line a sampled rule
   matches, where it enters; the roll goes on in `baggage` (`leyyo.log.Call.levelRoll`, four
   characters, `maxLength: 4`), so the services after it take the same decision and a call has one
-  level all the way. A service that gets no roll, or one that is no roll, rolls itself.
+  level all the way. A service that gets no roll, or one that is no roll, rolls itself. A call
+  that logs nothing before it leaves is rolled when it leaves, whenever a sampled rule is loaded
+  (`propagation.onOutbound` of `@leyyo/core`, log-t79), so it never goes on without one.
 - A `secret` field of `defineAslRules` is never a condition: such a rule is left out.
 - A rule on a `propagate` field holds in every service the call passes; on another field only in
   the service that sets it, where the call enters. `leyyo doctor` warns about such a rule in

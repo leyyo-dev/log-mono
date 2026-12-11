@@ -204,6 +204,38 @@ describe('levels per call', () => {
     assert.ok(!seen.some((m) => m.endsWith('trace')));
   });
 
+  test('[log-t79] a call that logs nothing rolls before it leaves, when a sampled rule is loaded', () => {
+    const key = 'leyyo.log.Call.levelRoll';
+    const send = (): string => {
+      const headers: Record<string, string> = {};
+      asl.run('http', () => {
+        propagation.toHeaders(headers);
+      });
+      return headers['baggage'] ?? '';
+    };
+    // No sampled rule: nothing to roll for.
+    logLevels.setCallLevels([{ when: { tenant: '42' }, level: 'debug', ttlMs: 60_000 }]);
+    assert.ok(!send().includes(key));
+    logLevels.setCallLevels([
+      { when: { tenant: '42' }, level: 'debug', ttlMs: 60_000, sample: 0.5 },
+    ]);
+    const roll = Number(new RegExp(`${key}=%22(\\d{4})%22`).exec(send())?.[1]);
+    assert.ok(Number.isInteger(roll) && roll >= 0 && roll < 10_000);
+  });
+
+  test('[log-t80] a roll the call came with is sent on as it is', () => {
+    const key = 'leyyo.log.Call.levelRoll';
+    logLevels.setCallLevels([
+      { when: { tenant: '42' }, level: 'debug', ttlMs: 60_000, sample: 0.5 },
+    ]);
+    const headers: Record<string, string> = {};
+    asl.run('http', () => {
+      propagation.fromHeaders({ baggage: `${key}=%220042%22` });
+      propagation.toHeaders(headers);
+    });
+    assert.equal(headers['baggage'], `${key}=%220042%22`);
+  });
+
   test('[log-t75] LOG_LEVELS_CALL takes a sample after the level', () => {
     config.load({
       sources: [

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-11)
+
+log-levels: a call is rolled when it leaves too, whenever a sampled rule is loaded (log-77)
+
 ## 2.0.15 (2026-12-11)
 
 log-levels: sample per call, secret fields refused as conditions
