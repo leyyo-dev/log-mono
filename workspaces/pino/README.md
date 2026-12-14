@@ -18,6 +18,7 @@
 🟩 log
 🟩 pino
 🟩 experimental
+🟩 node-only
 
 🟦 typescript
 
@@ -25,6 +26,8 @@
 🟥 x-mr-child
 
 Stability: experimental, no stability promise yet.
+
+Runtime: Node.js only (pino).
 
 # @leyyo/log-pino
 

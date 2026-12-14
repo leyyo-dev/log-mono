@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/log-pino",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "Leyyo log writer on pino: lines in the active schema, written through pino and its transports",
   "keywords": [
     "leyyo",
     "log",
     "pino",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
