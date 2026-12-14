@@ -200,6 +200,15 @@ describe('ECS schema', () => {
     testMatch.same(properties['ctx']?.properties?.['errorItems'], { type: 'text' });
   });
 
+  test('[log-t81] the template types the Kafka fields of a listener line without @leyyo/broker-kafka loaded', () => {
+    const { properties } = EcsSchemaProvider.create().attach().buildTemplate().template.mappings;
+    const messaging = properties['messaging']?.properties ?? {};
+    testMatch.same(messaging['destination']?.properties?.['partition'], {
+      properties: { id: { type: 'long' } },
+    });
+    testMatch.same(messaging['kafka'], { properties: { offset: { type: 'keyword' } } });
+  });
+
   test('[log-t14] every label is mapped as a keyword by a dynamic template', () => {
     const { mappings } = EcsSchemaProvider.create().attach().buildTemplate().template;
     testMatch.same(mappings.dynamic_templates, [

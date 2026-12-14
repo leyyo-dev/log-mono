@@ -46,6 +46,11 @@ export const ECS_FIELDS = {
   // come from `callAttributes` of the core, typed in `buildTemplate`.
   'user.id': 'keyword',
   'organization.id': 'keyword',
+  // Call fields of drivers the process that builds the template may not load (log-68), typed as
+  // their rules type them, so the template is the same with or without the driver: the Kafka
+  // listener of `@leyyo/broker-kafka` (`kafkaCall`).
+  'messaging.destination.partition.id': 'long',
+  'messaging.kafka.offset': 'keyword',
   // Fields without an ECS equivalent; `ctx` is never mapped dynamically.
   'ctx.kind': 'keyword',
   'ctx.correlationId': 'keyword',
