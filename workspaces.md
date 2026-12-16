@@ -1,6 +1,7 @@
 # Workspaces
 
 - @leyyo/log-stdout
+- @leyyo/log-console
 - @leyyo/log-pino
 - @leyyo/log-otel
 - @leyyo/log-ecs

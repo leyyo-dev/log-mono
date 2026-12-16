@@ -23,6 +23,7 @@
   "type": "module",
   "workspaces": [
     "workspaces/stdout",
+    "workspaces/console",
     "workspaces/pino",
     "workspaces/otel",
     "workspaces/ecs",
