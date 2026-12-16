@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.17 (2026-12-16)
+
+Use the core name matcher for the level rules
+
 ## 2.0.16 (2026-12-11)
 
 log-levels: a call is rolled when it leaves too, whenever a sampled rule is loaded (log-77)

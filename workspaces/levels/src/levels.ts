@@ -1,4 +1,5 @@
 import {
+  nameMatcher,
   config,
   logger,
   LogConfig,
@@ -367,30 +368,18 @@ class LogLevelsImpl implements LogLevels {
     return name === AUDIT_LOGGER || name.startsWith(`${AUDIT_LOGGER}.`);
   }
 
-  /** The longest rule that matches a name: the name itself, a `prefix.*`, then `*`. */
+  /** The most specific rule that matches a name (`nameMatcher`): the name, a `prefix.*`, `*`. */
   private _matchRule(name: string): LevelRule {
     const all = this._rules();
     const isAudit = this._isAudit(name);
     const rules = isAudit ? (this._cache?.auditRules ?? all) : all;
-    let best: LevelRule = rules.get('*') ?? { key: '*', level: 'info', source: 'default' };
-    let bestLength = -1;
-    for (const rule of rules.values()) {
-      const key = rule.key;
-      let length = -1;
-      if (key === name) {
-        length = key.length + 1;
-      } else if (key.endsWith('.*')) {
-        const base = key.slice(0, -2);
-        if (name === base || name.startsWith(`${base}.`)) {
-          length = base.length;
-        }
+    return (
+      nameMatcher.best(rules.values(), name, (r) => r.key) ?? {
+        key: '*',
+        level: 'info',
+        source: 'default',
       }
-      if (length > bestLength) {
-        best = rule;
-        bestLength = length;
-      }
-    }
-    return best;
+    );
   }
 
   /**
