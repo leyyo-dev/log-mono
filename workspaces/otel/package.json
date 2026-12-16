@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-otel",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Leyyo log writer to OpenTelemetry logs: every line over OTLP, joined to the span of its call",
   "keywords": [
     "leyyo",

@@ -14,6 +14,22 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 log
+🟩 opentelemetry
+🟩 otlp
+🟩 experimental
+🟩 node-only
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: experimental, no stability promise yet.
+
+Runtime: Node.js only.
+
 # @leyyo/log-otel
 
 A log writer of the Leyyo platform that sends every line as an OpenTelemetry log record over OTLP,
