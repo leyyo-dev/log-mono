@@ -32,6 +32,7 @@ own.
 | --------- | ------------------- | ------------------- | ------------------------------------------ |
 | stdout    | `workspaces/stdout` | `@leyyo/log-stdout` | buffered writing to stdout, for containers |
 | pino      | `workspaces/pino`   | `@leyyo/log-pino`   | writing through pino and its transports    |
+| otel      | `workspaces/otel`   | `@leyyo/log-otel`   | OpenTelemetry log records over OTLP        |
 | ecs       | `workspaces/ecs`    | `@leyyo/log-ecs`    | the Elastic Common Schema for JSON lines   |
 | levels    | `workspaces/levels` | `@leyyo/log-levels` | levels per logger name, OTA and the hub    |
 | stack     | `workspaces/stack`  | `@leyyo/log-stack`  | shorter stacks in log lines                |

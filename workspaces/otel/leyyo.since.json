@@ -1,0 +1,7 @@
+{
+  "leyyo.log.LogOtelConfig": "2.0.0",
+  "leyyo.log.LogOtelConfig.endpoint": "2.0.0",
+  "leyyo.log.LogOtelConfig.headers": "2.0.0",
+  "leyyo.log.LogOtelConfig.insecure": "2.0.0",
+  "leyyo.log.LogOtelConfig.timeoutMs": "2.0.0"
+}

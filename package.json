@@ -24,6 +24,7 @@
   "workspaces": [
     "workspaces/stdout",
     "workspaces/pino",
+    "workspaces/otel",
     "workspaces/ecs",
     "workspaces/levels",
     "workspaces/stack"

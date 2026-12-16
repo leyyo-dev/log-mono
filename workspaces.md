@@ -2,6 +2,7 @@
 
 - @leyyo/log-stdout
 - @leyyo/log-pino
+- @leyyo/log-otel
 - @leyyo/log-ecs
 - @leyyo/log-levels
 - @leyyo/log-stack
