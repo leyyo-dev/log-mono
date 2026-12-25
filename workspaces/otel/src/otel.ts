@@ -2,7 +2,6 @@ import {
   CommonConfig,
   config,
   ConfigValueError,
-  LogDropReport,
   LogWriterProvider,
   LogWriterSetup,
   systemInfo,
@@ -32,8 +31,16 @@ import {
   LoggerProvider,
   SimpleLogRecordProcessor,
   type LogRecordExporter,
+  type LogRecordProcessor,
 } from '@opentelemetry/sdk-logs';
-import { DEFAULT_LOG_OTEL_TIMEOUT_MS, LogOtelConfig } from './config/otel.config.ts';
+import {
+  DEFAULT_LOG_OTEL_BATCH_SIZE,
+  DEFAULT_LOG_OTEL_DELAY_MS,
+  DEFAULT_LOG_OTEL_MAX_QUEUE_SIZE,
+  DEFAULT_LOG_OTEL_TIMEOUT_MS,
+  LogOtelConfig,
+} from './config/otel.config.ts';
+import { ExportWatch } from './export-watch.ts';
 
 /** Lines kept while the config is not loaded yet (the writer is attached before it). */
 const MAX_PENDING_LINES = 1000;
@@ -63,6 +70,12 @@ export interface OtelWriterOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** Milliseconds an export may take, and the longest wait of `flush()`; `LOG_OTEL_TIMEOUT_MS`. */
   readonly timeoutMs?: number;
+  /** Lines that may wait for an export; more are dropped; `LOG_OTEL_MAX_QUEUE_SIZE`. */
+  readonly maxQueueSize?: number;
+  /** The most lines of one export; `LOG_OTEL_BATCH_SIZE`. */
+  readonly batchSize?: number;
+  /** Milliseconds a batch that is not full waits for more lines; `LOG_OTEL_DELAY_MS`. */
+  readonly delayMs?: number;
 }
 
 /** Options an OpenTelemetry writer setup collects. */
@@ -93,7 +106,7 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
   private readonly _options: OtelWriterOptions;
   private readonly _loggers = new Map<string, Logger>();
   private readonly _pending: LogRecord[] = [];
-  private readonly _drops: LogDropReport;
+  private readonly _watch: ExportWatch;
   private _timeoutMs = DEFAULT_LOG_OTEL_TIMEOUT_MS;
 
   /** The setup of an OpenTelemetry writer: `.otel(...)`, `.writer(...)`, `.attach()`. */
@@ -107,7 +120,7 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
   protected constructor(name: string | undefined, options: Readonly<OtelWriterSetupOptions>) {
     super('otel', name, options.writer);
     this._options = options.otel ?? {};
-    this._drops = new LogDropReport(this.label, false);
+    this._watch = new ExportWatch(this.label);
   }
 
   /** The logger provider of OpenTelemetry, once the writer started exporting. */
@@ -115,14 +128,26 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
     return this._native;
   }
 
-  /** The lines dropped while the config was not loaded and more than 1000 waited. */
+  /**
+   * The lines that were not exported: a full queue (1000 lines while the config is not loaded,
+   * `maxQueueSize` afterwards) or an export that failed. `bytes` is 0: sizes are not measured.
+   */
   get dropped(): LogDroppedLines {
-    return this._drops.counts;
+    return this._watch.counts;
   }
 
-  /** Exports what the writer holds, within the time limit of an export. */
+  /**
+   * Exports what the writer holds, within the time limit of an export, and reports the lines lost
+   * since the last report: nobody else would when the process ends.
+   */
   override async flush(): Promise<void> {
-    await this._native?.forceFlush({ timeoutMillis: this._timeoutMs });
+    // Before it too: the logger may give up on a flush that takes long.
+    this._watch.tell();
+    try {
+      await this._native?.forceFlush({ timeoutMillis: this._timeoutMs });
+    } finally {
+      this._watch.tell();
+    }
   }
 
   /**
@@ -139,7 +164,10 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
     if (this._native === undefined) {
       if (this._options.exporter === undefined && !config.isLoaded) {
         if (this._pending.length >= MAX_PENDING_LINES) {
-          this._drops.add(1, 0, MAX_PENDING_LINES);
+          this._watch.add(
+            1,
+            `the config is not loaded and ${String(MAX_PENDING_LINES)} lines wait`,
+          );
           return;
         }
         this._pending.push(line.record);
@@ -163,15 +191,39 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
   private _start(): LoggerProvider {
     const settings = config.isLoaded ? config.get(LogOtelConfig) : undefined;
     this._timeoutMs = this._options.timeoutMs ?? settings?.timeoutMs ?? DEFAULT_LOG_OTEL_TIMEOUT_MS;
-    const exporter = this._options.exporter ?? this._exporterOf(settings);
+    const exporter = this._watch.exporterOf(this._options.exporter ?? this._exporterOf(settings));
     return new LoggerProvider({
       resource: this._resource(),
       processors: [
         this._options.isImmediate === true
           ? new SimpleLogRecordProcessor({ exporter })
-          : new BatchLogRecordProcessor({ exporter, exportTimeoutMillis: this._timeoutMs }),
+          : this._batchesOf(exporter, settings),
       ],
     });
+  }
+
+  /** The batch processor of the options and the settings, its losses counted. */
+  private _batchesOf(
+    exporter: LogRecordExporter,
+    settings: LogOtelConfig | undefined,
+  ): LogRecordProcessor {
+    const o = this._options;
+    // At least 1: OpenTelemetry would never end a flush with empty batches.
+    const maxQueueSize = Math.max(
+      1,
+      o.maxQueueSize ?? settings?.maxQueueSize ?? DEFAULT_LOG_OTEL_MAX_QUEUE_SIZE,
+    );
+    const batchSize = o.batchSize ?? settings?.batchSize ?? DEFAULT_LOG_OTEL_BATCH_SIZE;
+    return this._watch.processorOf(
+      new BatchLogRecordProcessor({
+        exporter,
+        exportTimeoutMillis: this._timeoutMs,
+        maxQueueSize,
+        maxExportBatchSize: Math.min(Math.max(1, batchSize), maxQueueSize),
+        scheduledDelayMillis: o.delayMs ?? settings?.delayMs ?? DEFAULT_LOG_OTEL_DELAY_MS,
+      }),
+      maxQueueSize,
+    );
   }
 
   /** The OTLP exporter of the options and the settings, after the transport policy. */
