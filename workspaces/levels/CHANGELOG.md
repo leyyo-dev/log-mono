@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.21 (2026-12-28)
+
+log-levels: a call rule may name its loggers, an over-the-air level may have an end (log-100, log-101)
+
 ## 2.0.20 (2026-12-28)
 
 ECS and OpenTelemetry lines tell the call an error was created in, when the line is of another one (common-2287)

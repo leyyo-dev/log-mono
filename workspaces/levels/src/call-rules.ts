@@ -5,11 +5,13 @@ import {
   aslInboundFilter,
   defineAslRules,
   LogLevelItems,
+  nameMatcher,
   propagation,
   token,
   type AslField,
   type LogLevel,
 } from '@leyyo/core';
+import { levelRuleTool, MAX_KEY_LENGTH } from './level-rule.tool.ts';
 import { FQN } from './leyyo/namespace.ts';
 
 /** Where a call rule comes from; every layer counts, the most verbose matching rule wins. */
@@ -23,7 +25,15 @@ export interface CallLevelRule {
    * (`user.id`); a list of values means one of them.
    */
   readonly when: Readonly<Record<string, string | readonly string[]>>;
-  /** The level of every logger in a matching call, when it is more verbose than the logger's. */
+  /**
+   * The loggers the rule holds for, as a key of the name rules: a name (`velo.orders.OrderService`),
+   * or a prefix over whole parts (`velo.orders.*`); every logger when left out (log-100).
+   */
+  readonly logger?: string;
+  /**
+   * The level of the loggers (`logger`) in a matching call, when it is more verbose than the
+   * logger's own.
+   */
   readonly level: LogLevel;
   /** How long the rule holds, at most `MAX_CALL_RULE_TTL_MS`. */
   readonly ttlMs: number;
@@ -39,6 +49,8 @@ export interface CallLevelRule {
 export interface CallLevelInfo {
   /** The conditions; the values of a `pii` field are shown as their hash. */
   readonly when: Readonly<Record<string, readonly string[]>>;
+  /** The loggers it holds for; missing when it holds for all of them. */
+  readonly logger?: string;
   readonly level: LogLevel;
   readonly source: CallRuleSource;
   /** When the rule ends (milliseconds since the epoch); none for a rule of the environment. */
@@ -84,6 +96,8 @@ interface Condition {
 /** A rule ready to match. */
 interface CompiledRule {
   readonly conditions: readonly Condition[];
+  /** The pattern of the loggers it holds for; `undefined`: every logger. */
+  readonly logger: string | undefined;
   readonly level: LogLevel;
   readonly source: CallRuleSource;
   readonly expiresAt: number | undefined;
@@ -91,10 +105,19 @@ interface CompiledRule {
   readonly below: number | undefined;
 }
 
+/** The level a matching rule gives to the loggers its pattern names. */
+interface NamedLevel {
+  readonly logger: string;
+  readonly level: LogLevel;
+}
+
 /** What one call matched, kept in its context: computed again only when it was incomplete. */
 interface CallMatch {
   readonly version: number;
+  /** The most verbose level of the matching rules for every logger. */
   readonly level: LogLevel | undefined;
+  /** The matching rules for some loggers only, each asked with the name of the logger. */
+  readonly named: readonly NamedLevel[];
   /** Every field the rules name had a value when it was matched. */
   readonly isComplete: boolean;
 }
@@ -195,8 +218,9 @@ export class CallRules {
 
   /**
    * Reads `LOG_LEVELS_CALL`: rules split by `;`, each `field:value[|value][,field:value]=level`
-   * with an optional `@sample` (`tenant.id:42=debug;user.id:7|8,tenant.id:42=trace@0.1`). A part
-   * that can't be read is returned in `invalid`.
+   * with an optional `@sample` and then an optional `/logger`
+   * (`tenant.id:42=debug;user.id:7|8,tenant.id:42=trace@0.1/velo.orders.*`). A part that can't be
+   * read is returned in `invalid`.
    */
   parse(text: string): { readonly rules: CallLevelRule[]; readonly invalid: string[] } {
     const rules: CallLevelRule[] = [];
@@ -225,9 +249,12 @@ export class CallRules {
       }
       if (isValid) {
         // The level and the sample are checked with the rule; the environment's rules have no end.
-        const [level = '', sample] = item.slice(at + 1).split('@');
+        const result = item.slice(at + 1);
+        const slash = result.indexOf('/');
+        const [level = '', sample] = (slash < 0 ? result : result.slice(0, slash)).split('@');
         rules.push({
           when,
+          ...(slash < 0 ? {} : { logger: result.slice(slash + 1).trim() }),
           level: level.trim() as LogLevel,
           ttlMs: 0,
           ...(sample === undefined ? {} : { sample: sample.trim() === '' ? NaN : Number(sample) }),
@@ -242,6 +269,7 @@ export class CallRules {
   private _info(r: CompiledRule): CallLevelInfo {
     return {
       when: Object.fromEntries(r.conditions.map((c) => [c.key, [...c.values]])),
+      ...(r.logger === undefined ? {} : { logger: r.logger }),
       level: r.level,
       source: r.source,
       ...(r.expiresAt === undefined ? {} : { expiresAt: r.expiresAt }),
@@ -249,20 +277,32 @@ export class CallRules {
     };
   }
 
-  /** The level of the running call: the most verbose rule it matches, once per call. */
-  levelOfCall(): LogLevel | undefined {
+  /** The level the running call gives a logger: the most verbose rule that matches both. */
+  levelOfCall(name: string): LogLevel | undefined {
+    const match = this._matchOfCall();
+    let level = match?.level;
+    for (const named of match?.named ?? []) {
+      if (nameMatcher.matches(named.logger, name)) {
+        level = this._louder(level, named.level);
+      }
+    }
+    return level;
+  }
+
+  /** What the running call matches, worked out once per call and kept in its context. */
+  private _matchOfCall(): CallMatch | undefined {
     if (!asl.isActive || this._rules.length === 0) {
       return undefined;
     }
     const kept = asl.find(CALL_MATCH);
     if (kept?.version === this._version && kept.isComplete) {
-      return kept.level;
+      return kept;
     }
-    const now = Date.now();
-    if (this._prune(now)) {
-      return this.levelOfCall();
+    if (this._prune(Date.now())) {
+      return this._matchOfCall();
     }
     let level: LogLevel | undefined;
+    const named: NamedLevel[] = [];
     let isComplete = true;
     let roll: number | undefined;
     for (const rule of this._rules) {
@@ -284,12 +324,20 @@ export class CallRules {
         roll ??= this._roll();
         isMatch = roll < rule.below;
       }
-      if (isMatch && (level === undefined || VERBOSITY[rule.level] > VERBOSITY[level])) {
-        level = rule.level;
+      if (isMatch && rule.logger !== undefined) {
+        named.push({ logger: rule.logger, level: rule.level });
+      } else if (isMatch) {
+        level = this._louder(level, rule.level);
       }
     }
-    asl.set(CALL_MATCH, { version: this._version, level, isComplete });
-    return level;
+    const match: CallMatch = { version: this._version, level, named, isComplete };
+    asl.set(CALL_MATCH, match);
+    return match;
+  }
+
+  /** The more verbose of two levels. */
+  private _louder(level: LogLevel | undefined, other: LogLevel): LogLevel {
+    return level === undefined || VERBOSITY[other] > VERBOSITY[level] ? other : level;
   }
 
   /** Back to no rules. */
@@ -383,6 +431,15 @@ export class CallRules {
       }
       expiresAt = now + raw.ttlMs;
     }
+    const pattern = raw.logger;
+    if (
+      pattern !== undefined &&
+      (typeof pattern !== 'string' ||
+        !levelRuleTool.isKey(pattern) ||
+        pattern.length > MAX_KEY_LENGTH)
+    ) {
+      return `logger is a name or a prefix ending with .*, at most ${String(MAX_KEY_LENGTH)} characters`;
+    }
     const sample = raw.sample;
     if (
       sample !== undefined &&
@@ -420,6 +477,7 @@ export class CallRules {
     }
     return {
       conditions,
+      logger: pattern === '*' ? undefined : pattern,
       level: raw.level as LogLevel,
       source,
       expiresAt,

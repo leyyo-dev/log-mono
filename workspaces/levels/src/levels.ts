@@ -1,12 +1,4 @@
-import {
-  nameMatcher,
-  config,
-  logger,
-  LogConfig,
-  LogLevelItems,
-  type LogLevel,
-  type LogRules,
-} from '@leyyo/core';
+import { nameMatcher, config, logger, LogConfig, type LogLevel, type LogRules } from '@leyyo/core';
 import { LogLevelsConfig } from './config/log-levels.config.ts';
 import {
   CallRules,
@@ -15,6 +7,7 @@ import {
   type CallRuleSource,
   type RejectedCallRule,
 } from './call-rules.ts';
+import { levelRuleTool, MAX_KEY_LENGTH, type LayerLevel } from './level-rule.tool.ts';
 import { FQN } from './leyyo/namespace.ts';
 
 const log = logger.named(FQN.of('LogLevels'));
@@ -28,6 +21,8 @@ export interface LevelRule {
   readonly key: string;
   readonly level: LogLevel;
   readonly source: LevelSource;
+  /** When an OTA rule ends by itself (milliseconds since the epoch); missing without an end. */
+  readonly expiresAt?: number;
 }
 
 /** The level a logger name gets, and the rule it comes from. */
@@ -40,6 +35,19 @@ export interface LevelMatch {
 
 /** A level patch: a level sets a rule, `null` removes the rule of this layer. */
 export type LevelPatch = Readonly<Record<string, LogLevel | null>>;
+
+/**
+ * A level of OTA that ends by itself (log-101). The end is a moment, not a duration: a pod that
+ * starts late, or takes the state again after the hub was away, ends it at the same time as the others.
+ */
+export interface EndingLevel {
+  readonly level: LogLevel;
+  /** When the rule ends, in milliseconds since the epoch. */
+  readonly expiresAt: number;
+}
+
+/** A level patch of OTA: a level, a level with an end, or `null`, which removes the rule. */
+export type OtaLevelPatch = Readonly<Record<string, LogLevel | EndingLevel | null>>;
 
 /** A PII key patch: `true` adds a key, `null` removes a key OTA added. */
 export type PiiKeyPatch = Readonly<Record<string, true | null>>;
@@ -54,12 +62,15 @@ export interface OtaChange {
 export interface LogLevelsOta {
   /**
    * Applies level rules key by key: a level sets the rule, `null` removes the OTA rule (the code
-   * or environment rule applies again). Invalid keys or levels are skipped and logged; the change
+   * or environment rule applies again). `{ level, expiresAt }` is a rule that the pod itself ends at
+   * that moment, also while the hub is away: as `null` then would; one whose end has passed removes
+   * the rule at once. A key holds one OTA rule, so an ending one replaces one without an end.
+   * Invalid keys or levels are skipped and logged; the change
    * itself is logged with its actor before it applies, at `warn` through the audit logger
    * `leyyo.audit.LogLevels` (tagged `audit`), which no OTA rule reaches (`AUDIT_LOGGER`). Returns
    * the rejected keys.
    */
-  setLevels(patch: LevelPatch, change: OtaChange): readonly string[];
+  setLevels(patch: OtaLevelPatch, change: OtaChange): readonly string[];
   /**
    * Adds PII keys (`true`) or removes keys OTA added before (`null`); keys of the environment,
    * the code or the built-in list cannot be removed, so OTA only widens the masking. Invalid
@@ -112,16 +123,12 @@ export interface LogLevels extends LogRules {
   $testReset(): void;
 }
 
-const LEVEL_KEY = /^(\*|[^*\s]+\.\*|[^*\s]+)$/;
-
 /**
  * The most rules the OTA layer holds, and the most PII keys OTA adds: what comes over the air is
  * signed, still a sender with a bug must not grow the maps (and the walk of `match`) without end.
  * Entries past it are rejected and logged; removing entries makes room again.
  */
 const MAX_OTA_ENTRIES = 1000;
-/** The longest key OTA may set, a rule key or a PII key, in characters. */
-const MAX_OTA_KEY_LENGTH = 256;
 
 /** The bounds of a layer: how many entries it holds and how long a key may be. */
 interface LayerLimit {
@@ -130,7 +137,7 @@ interface LayerLimit {
 }
 
 /** The bounds of the OTA layer and of the PII keys OTA adds. */
-const OTA_LIMIT: LayerLimit = { maxEntries: MAX_OTA_ENTRIES, maxKeyLength: MAX_OTA_KEY_LENGTH };
+const OTA_LIMIT: LayerLimit = { maxEntries: MAX_OTA_ENTRIES, maxKeyLength: MAX_KEY_LENGTH };
 
 /**
  * The loggers of the audit lines (`leyyo.audit` and below, e.g. `leyyo.audit.hub`): the OTA layer
@@ -139,11 +146,19 @@ const OTA_LIMIT: LayerLimit = { maxEntries: MAX_OTA_ENTRIES, maxKeyLength: MAX_O
  */
 export const AUDIT_LOGGER = 'leyyo.audit';
 
+/**
+ * The longest wait for the end of a rule before the clock is asked again: a timer counts neither
+ * the sleep of a machine nor a correction of its clock, and takes at most 24.8 days.
+ */
+const MAX_WAIT_MS = 3_600_000;
+
 const auditLog = logger.named(`${AUDIT_LOGGER}.LogLevels`).tagged('audit');
 
 class LogLevelsImpl implements LogLevels {
-  private readonly _code = new Map<string, LogLevel>();
-  private readonly _ota = new Map<string, LogLevel>();
+  private readonly _code = new Map<string, LayerLevel>();
+  private readonly _ota = new Map<string, LayerLevel>();
+  /** Waits for the next end of an OTA rule; none while no rule has an end. */
+  private _endTimer: NodeJS.Timeout | undefined;
   private readonly _otaPiiKeys = new Set<string>();
   private readonly _calls = new CallRules();
   /** The `LOG_LEVELS_CALL` the environment rules were read from. */
@@ -168,14 +183,17 @@ class LogLevelsImpl implements LogLevels {
     setLevels: (patch, change) => {
       // Written before it applies, through an audit logger OTA never reaches: a change that
       // silences everything is still seen, and so is every change after it.
-      // The call rules of OTA count in the same limit.
+      // The call rules of OTA count in the same limit; a rule that has ended does not.
+      this._endLevels();
       const limit = { ...OTA_LIMIT, maxEntries: MAX_OTA_ENTRIES - this._calls.sizeOf('ota') };
       const rejected = this._rejectedOf(patch, this._ota, limit);
       this._logChange('ota', patch, rejected, change);
       this._patch(this._ota, patch, limit);
+      this._waitForEnd();
       return rejected;
     },
     setCallLevels: (rules, change) => {
+      this._endLevels();
       const { prepared, rejected } = this._calls.prepare('ota', rules, Date.now());
       const room = MAX_OTA_ENTRIES - this._ota.size;
       const described = this._calls.describe(prepared);
@@ -258,7 +276,7 @@ class LogLevelsImpl implements LogLevels {
   }
 
   callLevelOf(name: string): LogLevel | undefined {
-    return this._isAudit(name) ? undefined : this._calls.levelOfCall();
+    return this._isAudit(name) ? undefined : this._calls.levelOfCall(name);
   }
 
   setCallLevels(rules: readonly CallLevelRule[]): readonly RejectedCallRule[] {
@@ -287,6 +305,7 @@ class LogLevelsImpl implements LogLevels {
   resetLevels(layer: 'code' | 'ota'): this {
     (layer === 'code' ? this._code : this._ota).clear();
     this._calls.clear(layer);
+    this._waitForEnd();
     this._changed();
     return this;
   }
@@ -303,6 +322,7 @@ class LogLevelsImpl implements LogLevels {
   $testReset(): void {
     this._code.clear();
     this._ota.clear();
+    this._waitForEnd();
     this._otaPiiKeys.clear();
     this._warnedKeys.clear();
     this._calls.clear();
@@ -327,19 +347,19 @@ class LogLevelsImpl implements LogLevels {
     rules.set('*', generalRule);
     const invalid: string[] = [];
     for (const [key, level] of Object.entries(own?.rules ?? {})) {
-      if (LEVEL_KEY.test(key)) {
+      if (levelRuleTool.isKey(key)) {
         rules.set(key, { key, level, source: 'env' });
       } else if (!this._warnedKeys.has(key)) {
         this._warnedKeys.add(key);
         invalid.push(key);
       }
     }
-    for (const [key, level] of this._code) {
-      rules.set(key, { key, level, source: 'code' });
+    for (const [key, rule] of this._code) {
+      rules.set(key, { key, ...rule, source: 'code' });
     }
     const auditRules = new Map(rules);
-    for (const [key, level] of this._ota) {
-      rules.set(key, { key, level, source: 'ota' });
+    for (const [key, rule] of this._ota) {
+      rules.set(key, { key, ...rule, source: 'ota' });
     }
     this._readEnvCalls(own?.call ?? '');
     this._cache = { version: this._version, general, own, rules, auditRules, generalRule };
@@ -362,6 +382,39 @@ class LogLevelsImpl implements LogLevels {
     if (invalid.length > 0 || rejected.length > 0) {
       log.warn('invalid LOG_LEVELS_CALL rules skipped', { invalid, rejected });
     }
+  }
+
+  /** Removes the OTA rules whose end has passed; the layers below apply again. */
+  private _endLevels(): void {
+    const now = Date.now();
+    const ended = [...this._ota].filter(([, r]) => r.expiresAt !== undefined && r.expiresAt <= now);
+    if (ended.length === 0) {
+      return;
+    }
+    for (const [key] of ended) {
+      this._ota.delete(key);
+    }
+    this._changed();
+    auditLog.info('log levels ended', { source: 'ota', keys: ended.map(([key]) => key) });
+  }
+
+  /** Waits for the next end of an OTA rule. The timer never keeps the process running. */
+  private _waitForEnd(): void {
+    clearTimeout(this._endTimer);
+    this._endTimer = undefined;
+    const ends = [...this._ota.values()].flatMap((r) => r.expiresAt ?? []);
+    if (ends.length === 0) {
+      return;
+    }
+    const waitMs = ends.reduce((a, b) => Math.min(a, b)) - Date.now();
+    this._endTimer = setTimeout(
+      () => {
+        this._endLevels();
+        this._waitForEnd();
+      },
+      Math.min(Math.max(waitMs, 0), MAX_WAIT_MS),
+    );
+    this._endTimer.unref();
   }
 
   /** Whether a logger writes audit lines, which no OTA or call rule reaches. */
@@ -388,19 +441,23 @@ class LogLevelsImpl implements LogLevels {
    * into the layer: a key that is too long, or a new key once the layer is full.
    */
   private _rejectedOf(
-    patch: LevelPatch,
-    layer?: ReadonlyMap<string, LogLevel>,
+    patch: OtaLevelPatch,
+    layer?: ReadonlyMap<string, LayerLevel>,
     limit?: LayerLimit,
   ): string[] {
     const rejected: string[] = [];
     let size = layer?.size ?? 0;
-    for (const [key, level] of Object.entries(patch)) {
-      if (!this._isValid(key, level)) {
+    for (const [key, value] of Object.entries(patch)) {
+      const rule = levelRuleTool.parse(value);
+      if (!levelRuleTool.isKey(key) || rule === undefined) {
+        rejected.push(key);
+      } else if (limit === undefined && rule?.expiresAt !== undefined) {
+        // Only OTA ends its rules by itself.
         rejected.push(key);
       } else if (layer !== undefined && limit !== undefined) {
         if (key.length > limit.maxKeyLength) {
           rejected.push(key);
-        } else if (level === null) {
+        } else if (rule === null) {
           size -= layer.has(key) ? 1 : 0;
         } else if (!layer.has(key)) {
           if (size >= limit.maxEntries) {
@@ -414,24 +471,20 @@ class LogLevelsImpl implements LogLevels {
     return rejected;
   }
 
-  private _isValid(key: string, level: LogLevel | null): boolean {
-    return (
-      LEVEL_KEY.test(key) &&
-      (level === null || (LogLevelItems as readonly string[]).includes(level))
-    );
-  }
-
   /** Applies a patch to one layer, within its limit when it has one; returns the rejected keys. */
-  private _patch(layer: Map<string, LogLevel>, patch: LevelPatch, limit?: LayerLimit): string[] {
+  private _patch(
+    layer: Map<string, LayerLevel>,
+    patch: OtaLevelPatch,
+    limit?: LayerLimit,
+  ): string[] {
     const rejected = this._rejectedOf(patch, layer, limit);
     const skipped = new Set(rejected);
-    for (const [key, level] of Object.entries(patch)) {
-      if (skipped.has(key)) {
-        continue;
-      } else if (level === null) {
+    for (const [key, value] of Object.entries(patch)) {
+      const rule = skipped.has(key) ? undefined : levelRuleTool.parse(value);
+      if (rule === null) {
         layer.delete(key);
-      } else {
-        layer.set(key, level);
+      } else if (rule !== undefined) {
+        layer.set(key, rule);
       }
     }
     this._changed();
@@ -453,14 +506,16 @@ class LogLevelsImpl implements LogLevels {
 
   private _logChange(
     source: 'code' | 'ota',
-    patch: LevelPatch,
+    patch: OtaLevelPatch,
     rejected: readonly string[],
     change: OtaChange | undefined,
   ): void {
     if (rejected.length > 0) {
       log.error('invalid log level rules skipped', {
         source,
-        rejected: Object.fromEntries(rejected.map((key) => [key, String(patch[key])])),
+        rejected: Object.fromEntries(
+          rejected.map((key) => [key, levelRuleTool.toText(patch[key])]),
+        ),
       });
     }
     if (change !== undefined) {

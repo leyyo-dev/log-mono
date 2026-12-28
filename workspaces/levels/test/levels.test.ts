@@ -1,14 +1,15 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { logLevels } from '@leyyo/log-levels';
+import { logLevels, type LevelPatch, type OtaLevelPatch } from '@leyyo/log-levels';
 
 beforeEach(() => {
   logLevels.install();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   logLevels.$testReset();
   logger.$testReset();
 });
@@ -178,5 +179,95 @@ describe('levels', () => {
       ['extra', 'k'.repeat(257)],
     );
     assert.equal(logLevels.piiKeys().length, 1000);
+  });
+
+  test('[log-t107] an OTA rule with an end goes by itself at that moment, whenever it was set; one without stays', () => {
+    vi.useFakeTimers();
+    const lines = logger.$testCapture();
+    config.load({
+      sources: [testTool.source({ LOG_LEVEL: 'info', LOG_LEVELS_RULES: 'test.log.*=warn' }, 'env')],
+    });
+    const start = Date.now();
+    const expiresAt = start + 3 * 3_600_000;
+    const patch = {
+      'test.log.*': { level: 'debug', expiresAt },
+      'test.log.Soon': { level: 'trace', expiresAt: start + 1_000 },
+      'test.log.Kept': 'debug',
+    } as const;
+    assert.deepEqual(logLevels.ota.setLevels(patch, { actor: 'hub' }), []);
+    const any = logger.named('test.log.Any');
+    const soon = logger.named('test.log.Soon');
+    assert.equal(any.isEnabled('debug'), true);
+    testMatch.like(
+      logLevels.levels().find((r) => r.key === 'test.log.*'),
+      { source: 'ota', expiresAt },
+    );
+    vi.advanceTimersByTime(1_000);
+    assert.equal(soon.isEnabled('trace'), false);
+    assert.equal(soon.isEnabled('debug'), true);
+    // The state taken again two hours later: the end does not move, and the ended rule stays away.
+    vi.advanceTimersByTime(2 * 3_600_000);
+    logLevels.resetLevels('ota').ota.setLevels(patch, { actor: 'hub' });
+    assert.equal(logLevels.match('test.log.Soon').matchedBy, 'test.log.*');
+    vi.setSystemTime(expiresAt - 1);
+    assert.equal(any.isEnabled('debug'), true);
+    vi.advanceTimersByTime(3_600_000);
+    assert.equal(any.isEnabled('info'), false);
+    testMatch.like(logLevels.match('test.log.Any'), { level: 'warn', source: 'env' });
+    assert.equal(logger.named('test.log.Kept').isEnabled('debug'), true);
+    testMatch.same(
+      lines.filter((l) => l.message === 'log levels ended').map((l) => l.fields?.['keys']),
+      [['test.log.Soon'], ['test.log.*']],
+    );
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
+  test('[log-t108] the end of a rule can be moved or taken away, a past one removes the rule, a wrong one is rejected', () => {
+    vi.useFakeTimers();
+    const set = (patch: Record<string, unknown>): readonly string[] =>
+      logLevels.ota.setLevels(patch as OtaLevelPatch, { actor: 'hub' });
+    const now = Date.now();
+    set({
+      'test.a': { level: 'debug', expiresAt: now + 100 },
+      'test.b': { level: 'debug', expiresAt: now + 100 },
+      'test.c': 'debug',
+    });
+    set({
+      'test.a': 'debug',
+      'test.b': { level: 'debug', expiresAt: now + 5_000 },
+      'test.c': { level: 'trace', expiresAt: now - 1 },
+    });
+    assert.notEqual(logLevels.match('test.c').source, 'ota');
+    vi.advanceTimersByTime(1_000);
+    assert.equal(logLevels.match('test.b').source, 'ota');
+    vi.advanceTimersByTime(4_000);
+    assert.notEqual(logLevels.match('test.b').source, 'ota');
+    assert.equal(logLevels.match('test.a').source, 'ota');
+    assert.deepEqual(
+      set({
+        'test.d': { level: 'debug' },
+        'test.e': { level: 'loud', expiresAt: now + 9_000 },
+        'test.f': { level: 'debug', expiresAt: '2027-01-01' },
+        'test.g': { level: 'debug', expiresAt: Number.POSITIVE_INFINITY },
+        'test.h': undefined,
+      }),
+      ['test.d', 'test.e', 'test.f', 'test.g', 'test.h'],
+    );
+    // The code has no rule that ends by itself.
+    const ending = { 'test.code': { level: 'debug', expiresAt: now + 90_000 } };
+    assert.deepEqual(logLevels.setLevels(ending as unknown as LevelPatch), ['test.code']);
+    // A rule that has ended makes room, also before its timer runs.
+    logLevels.resetLevels('ota');
+    const from = Date.now();
+    set(
+      Object.fromEntries(
+        Array.from({ length: 1000 }, (_v, index) => [
+          `test.n${String(index)}`,
+          { level: 'debug', expiresAt: from + 50 },
+        ]),
+      ),
+    );
+    vi.setSystemTime(from + 60);
+    assert.deepEqual(set({ 'test.new': 'debug' }), []);
   });
 });

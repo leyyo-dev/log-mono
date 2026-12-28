@@ -36,6 +36,10 @@ LOG_LEVELS_RULES=velo.orders.*=debug;velo.orders.OrderService=trace
 - Debug lines of one service class, not of the whole process.
 - A level set from the hub reaches every pod and stays after a restart (the pod asks for it at
   start).
+- `debug` for an hour ends by itself: a level over the air may be `{ level, expiresAt }`, and every pod
+  drops it at that moment, also while the hub is away (log-101).
+- `debug` for the calls of one tenant can be kept to some loggers: `logger: 'velo.orders.*'` in a rule
+  of `setCallLevels` (log-100).
 - `logLevels.match(name)` tells the level and the rule it comes from.
 - A level that is off is one empty function, so changing levels costs nothing per line.
 

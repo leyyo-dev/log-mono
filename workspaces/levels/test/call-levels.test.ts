@@ -259,4 +259,120 @@ describe('levels per call', () => {
     ]);
     assert.equal(logLevels.callLevels().length, 0);
   });
+
+  test('[log-t104] a rule with a logger pattern reaches only the loggers it names; overlapping rules give the most verbose', () => {
+    const lines = logger.$testCapture();
+    const rule = { when: { tenant: '42' }, ttlMs: 60_000 };
+    const rejected = logLevels.setCallLevels([
+      { ...rule, logger: 'test.log.shop.*', level: 'debug' },
+      { ...rule, logger: 'test.log.shop.orders.*', level: 'trace' },
+      // Longer, yet less verbose: a call rule only ever raises.
+      { ...rule, logger: 'test.log.shop.orders.Quiet', level: 'debug' },
+      { ...rule, logger: 'test.log.Exact', level: 'debug' },
+      { ...rule, logger: 'leyyo.audit.*', level: 'trace' },
+    ]);
+    assert.equal(rejected.length, 0);
+    const names = [
+      'test.log.shop',
+      'test.log.shop.Cart',
+      'test.log.shop.orders.Order',
+      'test.log.shop.orders.Quiet',
+      // Whole parts only.
+      'test.log.shopping.Cart',
+      'test.log.Exact',
+      'test.log.Exactly',
+      'test.log.Exact.Below',
+      'leyyo.audit.Test',
+    ];
+    const write = (): void => {
+      for (const name of names) {
+        logger.named(name).debug('debug');
+        logger.named(name).trace('trace');
+      }
+    };
+    inCall({ tenant: '42' }, write);
+    inCall({ tenant: '43' }, write);
+    write();
+    testMatch.same(
+      lines.map((l) => `${l.logger ?? ''} ${l.message}`),
+      [
+        'test.log.shop debug',
+        'test.log.shop.Cart debug',
+        'test.log.shop.orders.Order debug',
+        'test.log.shop.orders.Order trace',
+        'test.log.shop.orders.Quiet debug',
+        'test.log.shop.orders.Quiet trace',
+        'test.log.Exact debug',
+      ],
+    );
+  });
+
+  test('[log-t105] a rule for some loggers and one for all hold together, end by their own ttl, and `*` is every logger', () => {
+    vi.useFakeTimers();
+    const lines = logger.$testCapture();
+    logLevels.ota.setCallLevels(
+      [
+        { when: { tenant: '42' }, logger: 'test.log.A', level: 'trace', ttlMs: 1_000 },
+        { when: { tenant: '42' }, logger: '*', level: 'debug', ttlMs: 5_000 },
+      ],
+      { actor: 'ops' },
+    );
+    testMatch.like(logLevels.callLevels(), [{ logger: 'test.log.A', level: 'trace' }, {}]);
+    assert.equal(logLevels.callLevels()[1]?.logger, undefined);
+    testMatch.like(lines.find((l) => l.message === 'log call levels changed')?.fields, {
+      rules: [{ logger: 'test.log.A' }, {}],
+    });
+    const write = (message: string): void => {
+      inCall({ tenant: '42' }, () => {
+        logger.named('test.log.A').trace(`A ${message}`);
+        logger.named('test.log.B').trace(`B ${message} trace`);
+        logger.named('test.log.B').debug(`B ${message}`);
+      });
+    };
+    write('first');
+    vi.advanceTimersByTime(1_001);
+    write('later');
+    testMatch.same(
+      lines.filter((l) => l.logger?.startsWith('test.log.')).map((l) => l.message),
+      ['A first', 'B first', 'B later'],
+    );
+  });
+
+  test('[log-t106] LOG_LEVELS_CALL takes a logger after the level and the sample; a wrong pattern is refused', () => {
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            LOG_LEVEL: 'info',
+            LOG_LEVELS_CALL:
+              'tenant:42=debug/test.log.shop.*;tenant:43=trace@0.25/test.log.A;tenant:44=debug/;tenant:45=debug/a*b',
+          },
+          'env',
+        ),
+      ],
+    });
+    testMatch.same(logLevels.callLevels(), [
+      { when: { tenant: ['42'] }, logger: 'test.log.shop.*', level: 'debug', source: 'env' },
+      {
+        when: { tenant: ['43'] },
+        logger: 'test.log.A',
+        level: 'trace',
+        source: 'env',
+        sample: 0.25,
+      },
+    ]);
+    const rule = { when: { tenant: '1' }, level: 'debug', ttlMs: 1_000 } as const;
+    const rejected = logLevels.setCallLevels([
+      { ...rule, logger: 'x'.repeat(257) },
+      { ...rule, logger: 7 as unknown as string },
+      { ...rule, logger: 'two words' },
+    ]);
+    testMatch.same(
+      rejected.map((r) => r.reason),
+      Array.from(
+        { length: 3 },
+        () => 'logger is a name or a prefix ending with .*, at most 256 characters',
+      ),
+    );
+  });
 });

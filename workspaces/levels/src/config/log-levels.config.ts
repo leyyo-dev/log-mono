@@ -13,7 +13,8 @@ export class LogLevelsConfig {
 
   /**
    * Levels per call, by the call's context fields (log-69): `LOG_LEVELS_CALL`, rules split by
-   * `;`, each `field:value[|value][,field:value]=level[@sample]` (`tenant.id:42=debug@0.1`).
+   * `;`, each `field:value[|value][,field:value]=level[@sample][/logger]` (`tenant.id:42=debug@0.1`,
+   * `tenant.id:42=debug/velo.orders.*`).
    */
   @Field('leyyo.core.PlainText | undefined')
   call?: string;

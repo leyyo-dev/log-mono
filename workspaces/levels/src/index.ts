@@ -6,6 +6,7 @@ export { LogLevelsConfig } from './config/log-levels.config.ts';
 export {
   AUDIT_LOGGER,
   logLevels,
+  type EndingLevel,
   type LevelMatch,
   type LevelPatch,
   type LevelRule,
@@ -13,6 +14,7 @@ export {
   type LogLevels,
   type LogLevelsOta,
   type OtaChange,
+  type OtaLevelPatch,
   type PiiKeyPatch,
 } from './levels.ts';
 export {
