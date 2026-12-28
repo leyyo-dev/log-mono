@@ -69,6 +69,28 @@ describe('OpenTelemetry writer', () => {
       'leyyo.context.kind': 'http',
     });
   });
+
+  test('[log-t103] the call an error was created in is told under leyyo.error.origin', () => {
+    const exporter = new InMemoryLogRecordExporter();
+    writer = OtelWriterProvider.create().otel({ exporter, isImmediate: true }).attach();
+    const record: LogRecord = {
+      level: 'error',
+      time: new Date('2026-12-28T10:00:00.000Z'),
+      message: 'kept error',
+      error: {
+        name: 'leyyo.core.BaseError',
+        message: 'db down',
+        origin: { kind: 'http', contextId: 7, correlationId: 'c-1', traceId: 'a'.repeat(32) },
+      },
+    };
+    writer.$leyyo.accept({ record, json: () => ({}), text: () => '' }, 'json');
+    testMatch.like(exporter.getFinishedLogRecords()[0]?.attributes, {
+      'leyyo.error.origin.kind': 'http',
+      'leyyo.error.origin.context_id': '7',
+      'leyyo.error.origin.correlation_id': 'c-1',
+      'leyyo.error.origin.trace_id': 'a'.repeat(32),
+    });
+  });
 });
 
 describe('lines that do not reach the Collector', () => {

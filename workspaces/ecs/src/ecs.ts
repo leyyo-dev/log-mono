@@ -60,6 +60,12 @@ export const ECS_FIELDS = {
   // The line of the application's code a developer error points at.
   'ctx.errorWhere': 'keyword',
   'ctx.alreadyLogged': 'boolean',
+  // The call the error was created in, when the line is of another one (`error.origin`).
+  'ctx.errorOrigin.kind': 'keyword',
+  'ctx.errorOrigin.contextId': 'keyword',
+  'ctx.errorOrigin.correlationId': 'keyword',
+  'ctx.errorOrigin.traceId': 'keyword',
+  'ctx.errorOrigin.spanId': 'keyword',
   'ctx.truncated': 'boolean',
   // JSON texts: searchable, never exploding the mapping.
   'ctx.fields': 'text',
@@ -173,6 +179,12 @@ export class EcsSchemaProvider extends LogSchemaProvider<EcsTarget> {
       'ctx.errorGroup': error?.group,
       'ctx.alreadyLogged': error?.alreadyLogged === undefined ? undefined : true,
       'ctx.errorWhere': error?.where,
+      'ctx.errorOrigin.kind': error?.origin?.kind,
+      'ctx.errorOrigin.contextId':
+        error?.origin?.contextId === undefined ? undefined : String(error.origin.contextId),
+      'ctx.errorOrigin.correlationId': error?.origin?.correlationId,
+      'ctx.errorOrigin.traceId': error?.origin?.traceId,
+      'ctx.errorOrigin.spanId': error?.origin?.spanId,
       'ctx.causes': this._json(error?.causes),
       'ctx.errorItems': this._json(error?.items),
       'ctx.params': this._json(error?.params),

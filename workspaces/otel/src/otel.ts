@@ -302,6 +302,20 @@ export class OtelWriterProvider extends LogWriterProvider<LoggerProvider | undef
       if (error.params !== undefined) {
         attributes['leyyo.error.params'] = this._valueOf(error.params);
       }
+      // The call the error was created in, when the line is of another one.
+      const { origin } = error;
+      if (origin?.kind !== undefined) {
+        attributes['leyyo.error.origin.kind'] = origin.kind;
+      }
+      if (origin?.contextId !== undefined) {
+        attributes['leyyo.error.origin.context_id'] = String(origin.contextId);
+      }
+      if (origin?.correlationId !== undefined) {
+        attributes['leyyo.error.origin.correlation_id'] = origin.correlationId;
+      }
+      if (origin?.traceId !== undefined) {
+        attributes['leyyo.error.origin.trace_id'] = origin.traceId;
+      }
     }
     if (context?.correlationId !== undefined) {
       attributes['leyyo.correlation_id'] = context.correlationId;

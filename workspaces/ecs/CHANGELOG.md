@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-28)
+
+ECS and OpenTelemetry lines tell the call an error was created in, when the line is of another one (common-2287)
+
 ## 2.0.15 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

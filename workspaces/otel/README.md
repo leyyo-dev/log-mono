@@ -49,16 +49,17 @@ OtelWriterProvider.create().attach();
 
 ## What a line becomes
 
-| Line                         | Log record                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| level                        | `severityNumber` (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`) and text                          |
-| message                      | `body`                                                                                                  |
-| logger name                  | the instrumentation scope                                                                               |
-| fields, call attributes      | attributes (dates as ISO text)                                                                          |
-| error                        | `exception.type`, `exception.message`, `exception.stacktrace`; `leyyo.error.code`, `leyyo.error.params` |
-| trace and span of the call   | the record's trace and span, so the Collector joins the line to its span                                |
-| correlation id, context kind | `leyyo.correlation_id`, `leyyo.context.kind`                                                            |
-| duration, tags               | `leyyo.duration_ms`, `leyyo.tags`                                                                       |
+| Line                                                           | Log record                                                                                              |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| level                                                          | `severityNumber` (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`) and text                          |
+| message                                                        | `body`                                                                                                  |
+| logger name                                                    | the instrumentation scope                                                                               |
+| fields, call attributes                                        | attributes (dates as ISO text)                                                                          |
+| error                                                          | `exception.type`, `exception.message`, `exception.stacktrace`; `leyyo.error.code`, `leyyo.error.params` |
+| call the error was created in, when the line is of another one | `leyyo.error.origin.kind`, `.context_id`, `.correlation_id`, `.trace_id`                                |
+| trace and span of the call                                     | the record's trace and span, so the Collector joins the line to its span                                |
+| correlation id, context kind                                   | `leyyo.correlation_id`, `leyyo.context.kind`                                                            |
+| duration, tags                                                 | `leyyo.duration_ms`, `leyyo.tags`                                                                       |
 
 Leyyo builds and masks every line first; the writer only maps it. The resource is the service, as
 `@leyyo/app-otel` gives its spans (`service.name`, `service.version`, `service.instance.id`,

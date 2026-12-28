@@ -150,6 +150,28 @@ describe('ECS schema', () => {
     assert.ok('trace' in ecs.buildTemplate().template.mappings.properties);
   });
 
+  test('[log-t102] the call an error was created in goes to ctx.errorOrigin', () => {
+    const ecs = EcsSchemaProvider.create().attach();
+    const out = ecs.toObject({
+      level: 'error',
+      time: new Date('2026-12-28T10:00:00.000Z'),
+      message: 'kept error',
+      error: {
+        name: 'leyyo.core.BaseError',
+        message: 'db down',
+        origin: { kind: 'http', contextId: 7, correlationId: 'c-1', traceId: 'a'.repeat(32) },
+      },
+    });
+    testMatch.like(out['ctx'], {
+      errorOrigin: {
+        kind: 'http',
+        contextId: '7',
+        correlationId: 'c-1',
+        traceId: 'a'.repeat(32),
+      },
+    });
+  });
+
   test('[log-t12] call attributes are written as ECS fields and typed in the template', () => {
     // Defining the fields registers their attributes.
     defineAslRules<{ route: string; attempt: number }>('log-ecs.test.Call', {
