@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-otel",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Leyyo log writer to OpenTelemetry logs: every line over OTLP, joined to the span of its call",
   "keywords": [
     "leyyo",
@@ -58,10 +58,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.250"
+    "@leyyo/core": "^2.0.317"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.250"
+    "@leyyo/core": "^2.0.317"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",

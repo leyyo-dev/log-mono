@@ -15,8 +15,9 @@ import {
   type CallRuleSource,
   type RejectedCallRule,
 } from './call-rules.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.log.LogLevels');
+const log = logger.named(FQN.of('LogLevels'));
 
 /** Where a level rule comes from; later ones win: default < env < code < OTA. */
 export type LevelSource = 'default' | 'env' | 'code' | 'ota';

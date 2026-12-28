@@ -1,8 +1,9 @@
 import { config, DeveloperError, lifecycleExtensions, logger } from '@leyyo/core';
 import { LogStackConfig } from './config/log-stack.config.ts';
 import { StackShortener } from './stack-shortener.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.log.LogStack');
+const log = logger.named(FQN.of('LogStack'));
 
 /**
  * Shorter stacks in log lines: the project's paths as `~/`, `node_modules/` as `$/`, npm scopes as

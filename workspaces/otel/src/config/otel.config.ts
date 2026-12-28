@@ -1,4 +1,5 @@
 import { Config, Field, Secret, TransportInsecureConfig } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The default of `LOG_OTEL_ENDPOINT`: a Collector or agent on this machine (OTLP over HTTP). */
 export const DEFAULT_LOG_OTEL_ENDPOINT = 'http://localhost:4318/v1/logs';
@@ -21,7 +22,7 @@ export const DEFAULT_LOG_OTEL_DELAY_MS = 1000;
  * traces and metrics: a service sends its log lines over OTLP only when it attaches this writer,
  * and may send them elsewhere than its spans. `.otel({ ... })` in code wins over them.
  */
-@Config('leyyo.log.LogOtelConfig', { prefix: 'LOG_OTEL' })
+@Config(FQN, { prefix: 'LOG_OTEL' })
 export class LogOtelConfig {
   /** The full URL of the logs (`{collector}/v1/logs`). */
   @Field('leyyo.core.PlainText')

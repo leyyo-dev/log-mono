@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { LogStackConfig } from './config/log-stack.config.ts';
 export { logStack, type LogStack } from './log-stack.ts';

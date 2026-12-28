@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/log-pino",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "Leyyo log writer on pino: lines in the active schema, written through pino and its transports",
   "keywords": [
     "leyyo",
@@ -57,10 +57,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.140"
+    "@leyyo/core": "^2.0.317"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.140"
+    "@leyyo/core": "^2.0.317"
   },
   "dependencies": {
     "pino": "^10.4.0"

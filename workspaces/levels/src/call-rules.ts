@@ -10,6 +10,7 @@ import {
   type AslField,
   type LogLevel,
 } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Where a call rule comes from; every layer counts, the most verbose matching rule wins. */
 export type CallRuleSource = 'env' | 'code' | 'ota';
@@ -63,7 +64,7 @@ const ROLL_RULE = {
   propagate: true,
   maxLength: 4,
 } as const;
-const callSample = defineAslRules<{ levelRoll: string }>('leyyo.log.Call', {
+const callSample = defineAslRules<{ levelRoll: string }>(FQN.of('Call'), {
   levelRoll: ROLL_RULE,
 });
 aslInboundFilter(callSample.tokens.levelRoll, (v) =>
@@ -98,7 +99,7 @@ interface CallMatch {
   readonly isComplete: boolean;
 }
 
-const CALL_MATCH = token<CallMatch>('leyyo.log.CallLevel', { snapshot: 'omit' });
+const CALL_MATCH = token<CallMatch>(FQN.of('CallLevel'), { snapshot: 'omit' });
 
 /** How verbose a level is: higher writes more. `silent` is no level a call can ask for. */
 const VERBOSITY: Readonly<Record<LogLevel, number>> = {

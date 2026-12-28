@@ -1,4 +1,5 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The default of `LOG_STDOUT_MAX_BACKLOG_BYTES`: 16 MiB. */
 export const DEFAULT_STDOUT_MAX_BACKLOG_BYTES = 16 * 1024 * 1024;
@@ -15,7 +16,7 @@ export const DEFAULT_STDOUT_FLUSH_TIMEOUT_MS = 5000;
  * counted and reported on stderr; `LOG_STDOUT_FLUSH_TIMEOUT_MS`, the longest wait of a flush
  * (5 seconds by default). `.stdout({ maxBacklogBytes, flushTimeoutMs })` in code wins over them.
  */
-@Config('leyyo.log.LogStdoutConfig', { prefix: 'LOG_STDOUT' })
+@Config(FQN, { prefix: 'LOG_STDOUT' })
 export class LogStdoutConfig {
   @Field('leyyo.core.Integer')
   maxBacklogBytes = DEFAULT_STDOUT_MAX_BACKLOG_BYTES;

@@ -1,4 +1,5 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The default of `LOG_PINO_MAX_BUFFER_BYTES`: 16 MiB. */
 export const DEFAULT_PINO_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
@@ -16,7 +17,7 @@ export const DEFAULT_PINO_FLUSH_TIMEOUT_MS = 10_000;
  * longest wait of a flush (10 seconds by default). `.pino({ maxBufferBytes, flushTimeoutMs })` in
  * code wins over them.
  */
-@Config('leyyo.log.LogPinoConfig', { prefix: 'LOG_PINO' })
+@Config(FQN, { prefix: 'LOG_PINO' })
 export class LogPinoConfig {
   @Field('leyyo.core.Integer')
   maxBufferBytes = DEFAULT_PINO_MAX_BUFFER_BYTES;

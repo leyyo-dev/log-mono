@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import { testResets } from '@leyyo/core';
 import { logLevels } from './levels.ts';
 

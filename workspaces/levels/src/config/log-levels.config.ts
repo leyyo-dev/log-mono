@@ -1,11 +1,12 @@
 import { Config, Field, type LogLevel } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Levels per logger name from the environment: `LOG_LEVELS_RULES` by name or FQN prefix
  * (`velo.orders.*=debug;velo.orders.OrderService=trace`). Code wins over the environment,
  * OTA over code. `LOG_LEVELS_CALL` gives levels per call.
  */
-@Config('leyyo.log.LogLevelsConfig', { prefix: 'LOG_LEVELS' })
+@Config(FQN, { prefix: 'LOG_LEVELS' })
 export class LogLevelsConfig {
   @Field('Record<leyyo.core.PlainText, leyyo.core.LogLevel>')
   rules: Record<string, LogLevel> = {};
