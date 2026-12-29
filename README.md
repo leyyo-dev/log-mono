@@ -14,6 +14,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Schemas, writers, and providers for application logs._
+
 🟩 leyyo
 🟩 monorepo
 
